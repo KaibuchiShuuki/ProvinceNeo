@@ -366,3 +366,14 @@ src/main/resources/
     icon.png                 模组图标（模组菜单里显示的那一张）
     lang/                    本体文案：简体中文（zh_cn.json）与英文（en_us.json）
 ```
+
+## 版本线
+
+仓库用分支区分 NeoForge 版本线，每个分支的根目录就是一条完整的工程：
+
+| 分支 | Minecraft | NeoForge | jar |
+| --- | --- | --- | --- |
+| `main` | 26.2 | 26.2.0.95 | `ProvinceNeo-0.2.4+26.2.jar` |
+| `1.21.1` | 1.21.1 | 21.1.268 | `ProvinceNeo-0.2.4+1.21.1.jar` |
+
+Fabric 版在 [Province](https://github.com/KaibuchiShuuki/Province) 仓库，同样按 Minecraft 版本分分支。
