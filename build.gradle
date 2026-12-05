@@ -17,9 +17,14 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 // 所以不走 moddev：直接对着这台机器上真装好的 26.2-NeoForgeTest 实例编译。
 // 类路径 = 该版本 json 里的全部库 + NeoForge universal + patched 客户端 jar，
 // 编译期看到的 API 与运行时那份 NeoForge 26.2.0.95 逐字节一致。
-def mcRoot = file('D:/我的文件/Minecraft/.minecraft')
-def mcVersion = '26.2-NeoForgeTest'
-def versionMeta = new JsonSlurper().parse(file("${mcRoot}/versions/${mcVersion}/${mcVersion}.json"))
+// -PmcRoot / -PmcVersion 可以指向别的 .minecraft 与别的版本目录；默认按本机安装来。
+def mcRoot = file(project.findProperty('mcRoot') ?: 'D:/我的文件/Minecraft/.minecraft')
+def mcVersion = project.findProperty('mcVersion') ?: '26.2-NeoForgeTest'
+def versionJson = file("${mcRoot}/versions/${mcVersion}/${mcVersion}.json")
+if (!versionJson.exists()) {
+    throw new GradleException("找不到 " + versionJson + "；用 -PmcVersion=<versions 下的目录名> 或 -PmcRoot=<.minecraft 路径> 指定一个已安装的实例。")
+}
+def versionMeta = new JsonSlurper().parse(versionJson)
 
 def gameClasspath = versionMeta.libraries.collect { it.downloads?.artifact?.path }
         .findAll { it != null }

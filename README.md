@@ -331,7 +331,7 @@ python tools\launch-test.py 120
 
 ## 构建
 
-本机连不上 `maven.neoforged.net`，所以没有用 moddev，而是直接对着真装好的实例编译——编译期看到的 API 与运行时那份 NeoForge 26.2.0.95 逐字节一致。`build.gradle` 读版本 json 拼类路径，换机器或换实例时改里面的 `mcRoot` / `mcVersion` 两个常量。
+本机连不上 `maven.neoforged.net`，所以没有用 moddev，而是直接对着真装好的实例编译——编译期看到的 API 与运行时那份 NeoForge 26.2.0.95 逐字节一致。`build.gradle` 读版本 json 拼类路径，默认指向 `D:/我的文件/Minecraft/.minecraft/versions/26.2-NeoForgeTest/26.2-NeoForgeTest.json`；换机器、换实例，或者版本目录改了名，就用 `-PmcRoot=<.minecraft 路径>` / `-PmcVersion=<versions 下的目录名>` 指过去——找不到版本 json 会直接报错，并告诉你这两个参数。
 
 ```powershell
 Push-Location D:\DSH\mc-provinceNeo-ports\0.2.4\26.2-neoforge

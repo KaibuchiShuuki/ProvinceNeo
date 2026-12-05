@@ -331,7 +331,7 @@ Add `MCPROVINCE_AUTOWORLD=1` and it opens a test world called `New World`, build
 
 ## Building
 
-This machine cannot reach `maven.neoforged.net`, so the project does not use moddev: it compiles straight against the installed instance, which means the compile-time API is byte-for-byte the NeoForge 26.2.0.95 that runs it. `build.gradle` builds the classpath from the version json; change its `mcRoot` / `mcVersion` constants when moving to another machine or instance.
+This machine cannot reach `maven.neoforged.net`, so the project does not use moddev: it compiles straight against the installed instance, which means the compile-time API is byte-for-byte the NeoForge 26.2.0.95 that runs it. `build.gradle` builds the classpath from the version json and defaults to `D:/我的文件/Minecraft/.minecraft/versions/26.2-NeoForgeTest/26.2-NeoForgeTest.json`; on another machine, another instance, or a renamed version folder, pass `-PmcRoot=<.minecraft path>` / `-PmcVersion=<version folder>` — a missing version json fails the build with that hint.
 
 ```powershell
 Push-Location D:\DSH\mc-provinceNeo-ports\0.2.4\26.2-neoforge
