@@ -1,0 +1,51 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'java'
+}
+
+version = "${mod_version}+${minecraft_version}"
+group = "com.mcprovince"
+
+base {
+    archivesName = "ProvinceNeo"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+// 本机连不上 maven.neoforged.net（TLS / 连接超时），NeoForm 管线起不来，
+// 所以不走 moddev：直接对着这台机器上真装好的 26.2-NeoForgeTest 实例编译。
+// 类路径 = 该版本 json 里的全部库 + NeoForge universal + patched 客户端 jar，
+// 编译期看到的 API 与运行时那份 NeoForge 26.2.0.95 逐字节一致。
+def mcRoot = file('D:/我的文件/Minecraft/.minecraft')
+def mcVersion = '26.2-NeoForgeTest'
+def versionMeta = new JsonSlurper().parse(file("${mcRoot}/versions/${mcVersion}/${mcVersion}.json"))
+
+def gameClasspath = versionMeta.libraries.collect { it.downloads?.artifact?.path }
+        .findAll { it != null }
+        .collect { file("${mcRoot}/libraries/${it}") } as List
+
+gameClasspath += [
+        file("${mcRoot}/libraries/net/neoforged/neoforge/26.2.0.95/neoforge-26.2.0.95-universal.jar"),
+        file("${mcRoot}/libraries/net/neoforged/minecraft-client-patched/26.2.0.95/minecraft-client-patched-26.2.0.95.jar"),
+        file("${mcRoot}/versions/${mcVersion}/${mcVersion}.jar"),
+]
+gameClasspath = gameClasspath.findAll { it.exists() }
+
+dependencies {
+    compileOnly files(gameClasspath)
+    // Xaero 的 NeoForge 版 jar，只用来编译（@Shadow 字段类型与 mixin 目标方法签名）。
+    compileOnly fileTree('_refs') { include '*.jar' }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs << '-Xlint:-options'
+}
+
+// 只展开 toml，不碰 png / json。
+processResources {
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand project.properties
+    }
+}
