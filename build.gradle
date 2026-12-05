@@ -18,9 +18,14 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 // 类路径 = 该版本 json 里的全部库 + 实例自带的客户端 jar，再补 NeoForge universal。
 // 1.21.1 的 NeoForge 是 BootStrapLauncher 形态，没有独立的 patched client jar，
 // 客户端类就在版本目录那只 26 MB 的 jar 里，编译期看到的 API 与运行时一致。
-def mcRoot = file('D:/我的文件/Minecraft/.minecraft')
-def mcVersion = '1.21.1-NeoForge_21.1.268'
-def versionMeta = new JsonSlurper().parse(file("${mcRoot}/versions/${mcVersion}/${mcVersion}.json"))
+// -PmcRoot / -PmcVersion 可以指向别的 .minecraft 与别的版本目录；默认按本机安装来。
+def mcRoot = file(project.findProperty('mcRoot') ?: 'D:/我的文件/Minecraft/.minecraft')
+def mcVersion = project.findProperty('mcVersion') ?: '1.21.1-NeoForge_21.1.268'
+def versionJson = file("${mcRoot}/versions/${mcVersion}/${mcVersion}.json")
+if (!versionJson.exists()) {
+    throw new GradleException("找不到 " + versionJson + "；用 -PmcVersion=<versions 下的目录名> 或 -PmcRoot=<.minecraft 路径> 指定一个已安装的实例。")
+}
+def versionMeta = new JsonSlurper().parse(versionJson)
 
 def gameClasspath = versionMeta.libraries.collect { it.downloads?.artifact?.path }
         .findAll { it != null }

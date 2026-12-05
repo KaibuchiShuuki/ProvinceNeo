@@ -332,7 +332,7 @@ Add `MCPROVINCE_AUTOWORLD=1` to open a test world named `New World`, create a fe
 
 ## Building
 
-This machine cannot reach `maven.neoforged.net`, so the project does not use moddev and compiles straight against the installed instance. The compile classpath is the version json's `libraries`, plus `neoforge-21.1.268-universal.jar`, plus the instance's `<version>.jar`, plus `libraries/net/minecraft/client/1.21.1/client-1.21.1-official.jar` (the last one supplies the MC classes; see the gotcha above). Change the `mcRoot` / `mcVersion` constants in `build.gradle` when moving to another machine or instance.
+This machine cannot reach `maven.neoforged.net`, so the project does not use moddev and compiles straight against the installed instance. The compile classpath is the version json's `libraries`, plus `neoforge-21.1.268-universal.jar`, plus the instance's `<version>.jar`, plus `libraries/net/minecraft/client/1.21.1/client-1.21.1-official.jar` (the last one supplies the MC classes; see the gotcha above). On another machine, another instance, or a renamed version folder, pass `-PmcRoot=<.minecraft path>` / `-PmcVersion=<version folder>` — a missing version json fails the build with that hint.
 
 ```powershell
 Push-Location D:\DSH\mc-provinceNeo-ports\0.2.4\1.21.1-neoforge

@@ -332,7 +332,7 @@ python tools\launch-test.py 120 --version 1.21.1-NeoForge_21.1.268
 
 ## 构建
 
-本机连不上 `maven.neoforged.net`，所以没有用 moddev，而是直接对着真装好的实例编译。编译类路径 = 版本 json 的 `libraries` + `neoforge-21.1.268-universal.jar` + 实例目录的 `<版本>.jar` + `libraries/net/minecraft/client/1.21.1/client-1.21.1-official.jar`（最后这只补 MC 的类，见上面的坑）。换机器或换实例时改 `build.gradle` 里的 `mcRoot` / `mcVersion` 两个常量。
+本机连不上 `maven.neoforged.net`，所以没有用 moddev，而是直接对着真装好的实例编译。编译类路径 = 版本 json 的 `libraries` + `neoforge-21.1.268-universal.jar` + 实例目录的 `<版本>.jar` + `libraries/net/minecraft/client/1.21.1/client-1.21.1-official.jar`（最后这只补 MC 的类，见上面的坑）。换机器、换实例，或者版本目录改了名，就用 `-PmcRoot=<.minecraft 路径>` / `-PmcVersion=<versions 下的目录名>` 指过去——找不到版本 json 会直接报错，并告诉你这两个参数。
 
 ```powershell
 Push-Location D:\DSH\mc-provinceNeo-ports\0.2.4\1.21.1-neoforge
