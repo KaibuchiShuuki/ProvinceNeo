@@ -367,3 +367,14 @@ src/main/resources/
     icon.png                 mod icon (the one in the mod list)
     lang/                    built-in text: Simplified Chinese (zh_cn.json) and English (en_us.json)
 ```
+
+## Version lines
+
+The repository splits NeoForge versions by branch; each branch root is a complete project:
+
+| Branch | Minecraft | NeoForge | jar |
+| --- | --- | --- | --- |
+| `main` | 26.2 | 26.2.0.95 | `ProvinceNeo-0.2.4+26.2.jar` |
+| `1.21.1` | 1.21.1 | 21.1.268 | `ProvinceNeo-0.2.4+1.21.1.jar` |
+
+The Fabric build lives in the [Province](https://github.com/KaibuchiShuuki/Province) repository, split by Minecraft version the same way.
