@@ -1,4 +1,7 @@
-# Province 的 NeoForge 版（26.2 线）。26.x 同 21.x 形态：没有加载器声明字段（默认 javafml），license 必填。
+# Province 的 NeoForge 版（1.21.1 线）。21.x 的 fancymodloader 还是 4.x，
+# 所以 modLoader / loaderVersion 要显式写出来（26.x 起才有默认 javafml）。
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
 license="${mod_license}"
 
 [[mods]]

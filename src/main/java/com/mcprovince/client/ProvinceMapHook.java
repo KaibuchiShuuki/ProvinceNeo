@@ -3,30 +3,26 @@ package com.mcprovince.client;
 import com.mcprovince.McProvince;
 import com.mcprovince.client.render.ProvinceMapOverlay;
 import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.vertex.PoseStack;
 import java.lang.reflect.Field;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
-import org.joml.Matrix3x2f;
-import org.joml.Matrix3x2fStack;
 import org.lwjgl.glfw.GLFW;
 
 /**
  * 把行政区划叠到 Xaero 的世界地图上。
  *
- * <p>0.2.1 是 {@code @Mixin(GuiMap.class)}，直接影子 cameraX/cameraZ/scale/screenScale 再注入
- * 渲染与输入。这套在 fabric-loader 0.19.3（ASM 9.10.1）上能跑，但只要换成 0.20.0
- * （ASM 9.11）启动就崩：{@code GuiMap.render} 有 5019 条指令，Mixin 的 TreeTransformer 写回类时
- * 会让 ASM 给整个类的每个方法重算栈帧，于是抛
- * {@code LimitExceededException: Too many operations}。</p>
- *
- * <p>所以从 0.2.2 起「一个字节都不碰 GuiMap」：渲染交给加载器在 Screen 渲染后统一发出的全局事件
- * （Fabric 上是 {@code ScreenEvents.afterForeground}，这里是 {@code ScreenEvent.Render.Post}），
- * 相机参数用反射读它的 private 字段（Xaero 是第三方 mod，字段名不会被混淆），输入挂到原版的
- * {@code KeyboardHandler} / {@code MouseHandler} 上。</p>
+ * <p>26.2 那边是在 {@code GuiMap.render} 的尾部做 {@code @Inject}。这套搬到 1.21.1 上会炸：
+ * {@code GuiMap.render} 有几千条指令，Fabric Loader 0.20.0 自带的 ASM 9.11 在重算栈帧时
+ * 抛 {@code LimitExceededException: Too many operations}，游戏起不来。
+ * 更麻烦的是 {@code @Accessor} 也一样炸 —— Mixin 只要碰了这个类，就会把整个类重写一遍，
+ * {@code MethodWriter.visitMaxs} 照样得给 {@code render} 重算栈帧。所以这里是「一个字节都不碰
+ * GuiMap」：渲染走 Fabric 给 Screen 准备的事件，相机参数用反射直接读它的 private 字段
+ * （Xaero 是第三方 mod，字段名不会被混淆，{@code cameraX}/{@code cameraZ}/{@code scale}/
+ * {@code screenScale} 就叫这个名字）。</p>
  */
 public final class ProvinceMapHook {
 
@@ -37,18 +33,19 @@ public final class ProvinceMapHook {
     }
 
     /**
-     * 全局屏幕渲染后事件。
+     * 全局的屏幕渲染后事件（由 {@code ProvinceNeo} 挂到 game bus）。
      *
-     * <p>NeoForge 的 {@code ScreenEvent.Render.Post} 由 {@code Screen.extractRenderStateWithTooltipAndSubtitles}
-     * 外层统一发出（那个方法是 final），所以既不用混入 GuiMap，也不用像 Fabric 那样每次 init 重挂：
-     * 从区划树往返、GuiMap 重 init 都不影响，判类每帧做一次。</p>
+     * <p>Fabric 那边是 {@code ScreenEvents.AFTER_INIT} 里逐个屏幕挂 {@code afterRender}；
+     * NeoForge 的 {@code ScreenEvent.Render.Post} 本来就是每个屏幕都会触发，所以只要判类就行，
+     * 不用关心 GuiMap 重新 init 会不会把监听器弄丢。</p>
      */
     public static void onScreenRender(ScreenEvent.Render.Post event) {
         Screen screen = event.getScreen();
         if (!isGuiMap(screen)) {
             return;
         }
-        renderOverlay(screen, event.getGuiGraphics(), event.getMouseX(), event.getMouseY(), event.getPartialTick());
+        renderOverlay(screen, event.getGuiGraphics(), event.getMouseX(), event.getMouseY(),
+                event.getPartialTick());
     }
 
     /** 沿着继承链找 Xaero 的世界地图界面。 */
@@ -78,7 +75,7 @@ public final class ProvinceMapHook {
         return 0.0;
     }
 
-    private static void renderOverlay(Screen screen, GuiGraphicsExtractor graphics, int mouseX, int mouseY,
+    private static void renderOverlay(Screen screen, GuiGraphics graphics, int mouseX, int mouseY,
             float tickDelta) {
         if (!isGuiMap(screen)) {
             return;
@@ -94,22 +91,31 @@ public final class ProvinceMapHook {
         double scale = readDouble(screen, "scale");
         double screenScale = readDouble(screen, "screenScale");
 
-        // 26.2 的这块是 Matrix3x2fStack（纯 2D 仿射矩阵），set 一个干净的矩阵只是抹掉
-        // 前面留下的平移缩放，不会像 1.x 线的 PoseStack 那样把 Z 一起清掉。
-        Matrix3x2fStack pose = graphics.pose();
-        pose.pushMatrix();
-        pose.set(new Matrix3x2f());
+        // 这里跟 26.2 的写法不一样，别照抄：26.2 是在 GuiMap.render 内部注入的，
+        // 那时 Xaero 自己的变换可能还留在栈上，所以要 set 一个干净的矩阵。
+        // 我们挂在 ScreenEvents.afterRender 上，它跑在 screen.render() 返回之后的
+        // GameRenderer 里，GuiMap 早就把栈弹干净了 —— 此时栈里的状态正是 GameRenderer
+        // 给 GUI 铺好的那个：translate(0, 0, -2000)，配上 setOrtho(0, w, h, 0, 1000, 3000)。
+        // 要是照着 26.2 来一发 setIdentity()，Z 就变成 0，整个图层落在正交投影的
+        // 近远平面之外，画了等于没画 —— 界面上就是干干净净什么都没有。
+        PoseStack pose = graphics.pose();
+        pose.pushPose();
         try {
+            // afterRender 挂在 Screen.renderWithTooltip 上，跑起来时这一帧 GUI 的顶点
+            // 早就提交过了，新加的顶点得自己冲一次才会出现在画面上。
+            graphics.flush();
             // 导出地图要用按下按钮那一刻的视角，这里每帧记一份。
             MapExporter.updateCamera(cameraX, cameraZ, scale, screenScale);
             // 用 MouseHandler 的 double 坐标而不是 mouseX/mouseY 这两个 int：
             // 缩放地图时一个 GUI 像素可能顶好几个方块，取整会把画笔的落点钉在粗网格上。
-            double preciseX = minecraft.mouseHandler.getScaledXPos(window);
-            double preciseY = minecraft.mouseHandler.getScaledYPos(window);
+            // 1.21.1 的 MouseHandler 只有窗口像素坐标（xpos/ypos），没有 getScaledXPos，
+            // 所以这里按「窗口 → GUI」的缩放比换算；不取整，保住亚像素精度。
+            double preciseX = minecraft.mouseHandler.xpos() * guiWidth / (double) window.getScreenWidth();
+            double preciseY = minecraft.mouseHandler.ypos() * guiHeight / (double) window.getScreenHeight();
             ProvinceMapOverlay.render(graphics, font, guiWidth, guiHeight, preciseX, preciseY,
                     cameraX, cameraZ, scale, screenScale, window.getWidth(), window.getHeight());
         } finally {
-            pose.popMatrix();
+            pose.popPose();
         }
     }
 
@@ -130,19 +136,19 @@ public final class ProvinceMapHook {
         return !ProvinceMapOverlay.onMouseReleased(button);
     }
 
-    public static boolean allowKeyPress(KeyEvent event) {
+    public static boolean allowKeyPress(Screen screen, int keyCode, int scanCode, int modifiers) {
         // R：在世界地图上直接开 / 关区划图层，不用绕去设置界面。
-        if (ProvinceKeys.toggleProvinces != null && ProvinceKeys.toggleProvinces.matches(event)) {
+        if (ProvinceKeys.toggleProvinces != null && ProvinceKeys.toggleProvinces.matches(keyCode, scanCode)) {
             ProvinceSettings settings = ProvinceSettings.get();
             settings.worldMapEnabled = !settings.worldMapEnabled;
             settings.save();
             return false;
         }
-        if (ProvinceKeys.openEditor != null && ProvinceKeys.openEditor.matches(event)) {
+        if (ProvinceKeys.openEditor != null && ProvinceKeys.openEditor.matches(keyCode, scanCode)) {
             ProvinceEditor.toggleActive();
             return false;
         }
-        if (ProvinceEditor.isActive() && event.key() == GLFW.GLFW_KEY_ESCAPE) {
+        if (ProvinceEditor.isActive() && keyCode == GLFW.GLFW_KEY_ESCAPE) {
             ProvinceEditor.setActive(false);
             return false;
         }
@@ -150,24 +156,26 @@ public final class ProvinceMapHook {
     }
 
     /** 键盘原始事件（来自 KeyboardHandler.keyPress 的混入）。返回 true = 这次按键被吃掉。 */
-    public static boolean handleRawKey(KeyEvent event) {
-        Screen screen = Minecraft.getInstance().gui.screen();
+    public static boolean handleRawKey(int keyCode, int scanCode, int modifiers) {
+        Screen screen = Minecraft.getInstance().screen;
         if (screen == null || !isGuiMap(screen)) {
             return false;
         }
-        return !allowKeyPress(event);
+        return !allowKeyPress(screen, keyCode, scanCode, modifiers);
     }
 
-    /** 鼠标原始事件（来自 MouseHandler.onButton 的混入）。press=true 是按下，false 是松开。 */
+    /** 鼠标原始事件（来自 MouseHandler.onPress 的混入）。press=true 是按下，false 是松开。 */
     public static boolean handleRawMouse(int button, boolean press) {
         Minecraft minecraft = Minecraft.getInstance();
-        Screen screen = minecraft.gui.screen();
+        Screen screen = minecraft.screen;
         if (screen == null || !isGuiMap(screen)) {
             return false;
         }
         Window window = minecraft.getWindow();
-        double mouseX = minecraft.mouseHandler.getScaledXPos(window);
-        double mouseY = minecraft.mouseHandler.getScaledYPos(window);
+        double mouseX = minecraft.mouseHandler.xpos() * window.getGuiScaledWidth()
+                / (double) window.getScreenWidth();
+        double mouseY = minecraft.mouseHandler.ypos() * window.getGuiScaledHeight()
+                / (double) window.getScreenHeight();
         return press
                 ? !allowMouseClick(screen, mouseX, mouseY, button)
                 : !allowMouseRelease(screen, mouseX, mouseY, button);

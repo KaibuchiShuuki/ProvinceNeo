@@ -11,17 +11,17 @@
 
 | 依赖 | 版本 |
 | --- | --- |
-| Minecraft | 26.2 |
-| NeoForge | 26.2.0.95（26.2 线） |
-| Java | 25 |
+| Minecraft | 1.21.1 |
+| NeoForge | 21.1.268（1.21.1 线） |
+| Java | 21 |
 | Xaero's World Map | 1.39.0 以上（世界地图叠层和导出地图要用） |
 | Xaero's Minimap | 26.x 线（小地图叠层要用） |
 
 没装 Xaero 也能进游戏，只是地图上看不到区划，编辑模式也打不开。
 
-把 `ProvinceNeo-0.2.4+26.2.jar` 丢进 `.minecraft/mods`。文件名里 `+` 后面是**这个 jar 适配的 Minecraft 版本**（模组包的通用命名惯例）：下载页上会同时摆着各版本线的同名 jar，模组自己的版本号可能一样，挑跟自己的游戏版本对得上的那一个装。装错了会在启动时报错退出，不会静默跑成奇怪的行为。
+把 `ProvinceNeo-0.2.4+1.21.1.jar` 丢进 `.minecraft/mods`。文件名里 `+` 后面是**这个 jar 适配的 Minecraft 版本**（模组包的通用命名惯例）：下载页上会同时摆着各版本线的同名 jar，模组自己的版本号可能一样，挑跟自己的游戏版本对得上的那一个装。装错了会在启动时报错退出，不会静默跑成奇怪的行为。
 
-界面语言本体自带**简体中文**与**English**；想要繁體中文、Français、Русский、Español、日本語、한국어，再装一个 **Province Translation Neo**（`ProvinceTranslationNeo-0.2.4.0.jar`）：它只放文案，外加一个空的 `@Mod` 壳（NeoForge 不认没有入口点的模组），只配 26.2 这一条线，跟本体一起丢进 `mods` 就行。
+界面语言本体自带**简体中文**与**English**；想要繁體中文、Français、Русский、Español、日本語、한국어，再装一个 **Province Translation Neo**（`ProvinceTranslationNeo-0.2.4.0.jar`）：它只放文案，外加一个空的 `@Mod` 壳（NeoForge 不认没有入口点的模组），只配 1.21.1 这一条线，跟本体一起丢进 `mods` 就行。
 
 ## 怎么用
 
@@ -118,7 +118,7 @@
 
 装了翻译模组之后，语言列表里会多出一项**「跟随系统」**，也才能选到它带来的繁體中文、Français、Русский、Español、日本語、한국어。系统语言能对上一种有文案的语言，这一项就显示「跟随系统」；对不上（比如德语、葡萄牙语）就显示「English (Default)」，不给你一个名字对不上的空选项。
 
-翻译模组在 NeoForge 上不是纯资源包——`javafml` 不认没有入口点的模组，所以它带一个空的 `@Mod` 壳。放进 `mods` 和本体放一起就行，只配 26.2 这一条线；卸掉它就回到本体那两种语言。没装翻译模组时，语言行左边有个小小的 **?**：鼠标停上去或者点一下，会用中英双语告诉你去哪里下载。
+翻译模组在 NeoForge 上不是纯资源包——`javafml` 不认没有入口点的模组，所以它带一个空的 `@Mod` 壳。放进 `mods` 和本体放一起就行，只配 1.21.1 这一条线；卸掉它就回到本体那两种语言。没装翻译模组时，语言行左边有个小小的 **?**：鼠标停上去或者点一下，会用中英双语告诉你去哪里下载。
 
 游戏语言的归并规则：文言文（`lzh`）按繁体中文算——典籍本来就是繁体；繁体（`zh_tw` / `zh_hk` / `zh_mo` / `zh_hant`）共用一套；简体以及中文的其它变体归简体；英语变体（`en_us` / `en_gb`）、西班牙语变体（`es_es` / `es_mx`）各自归到英语、西语；其它语言（德语、葡萄牙语……）在只装本体时按「系统语言是不是中文」落到简体中文或 English。
 
@@ -303,42 +303,43 @@ translateY = pc * offx * zoom + ps * offz * zoom
 
 ### 改代码时的几个坑
 
-这一节讲的是 26.x 线。所有版本线共用同一套逻辑，只有绘制 API 分两套：26.x 是 `GuiGraphicsExtractor`（`text` / `centeredText` / `outline`，绘制分成「记录」和「渲染」两段，帧末统一提交），1.20.x 和 1.21.x 是 `GuiGraphics`（`drawString` / `drawCenteredString` / `renderOutline`，调用时直接画）。改界面代码前先确认自己开的是哪个 port。
+这一节讲的是 1.21.1 线。所有版本线共用同一套逻辑，只有绘制 API 分两套：26.x 是 `GuiGraphicsExtractor`（先记录、帧末统一提交），1.20.x 和 1.21.x 是 `GuiGraphics`（`drawString` / `drawCenteredString` / `renderOutline`，调用时直接画）。改界面代码前先确认自己开的是哪个 port。
 
-下面这些是 26.2 上踩过的：
+下面这些是 1.21.1 上踩过的：
 
-- **按键分类的 lang 键是单数**：`key.category.mc-province.main`。写成复数 `key.categories.…` 是 1.21 以前 `KeyMapping` 构造函数的写法，26.2 只认单数，写错了界面上会直接显示原始键名。
-- **`Screen` 上没有 `hasShiftDown()` 了**。要判断修饰键就直接问 GLFW：`InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), InputConstants.KEY_LSHIFT)`，左右 Shift 各判一次。
-- **`ResourceKey` 取标识用 `identifier()`**，不再是 `location()`。
-- **`EditSession.onRelease()` 是无参的**，早期版本带一个坐标参数。
-- **`VectorShape` 自带 `contains(double, double)`**，判断点是否落在形状里不用先取 `Area`。
-- **`CompoundTag` 没有 `getIntArrayOr(String, int[])`**。要往 NBT 里存一组 int，用逗号分隔的 `String` 最省事（`collapsed` 就是这么存的）。
+- **按键分类还是 `String`**：`key.categories.mc-province.main`（复数）。`RegisterKeyMappingsEvent` 只有 `register(KeyMapping)`，没有 `registerCategory`，所以不能像 26.x 那样自己注册一个 `KeyMapping.Category`。
+- **`IModFile` 没有 `getContents()`**：1.21.1 的 fancymodloader 只有 `findResource(String...)` 和 `getSecureJar()`。`core/ModResources` 因此先用 `findResource` 拿 `Path` 再 `Files.newInputStream`，26.2 那条 `JarContents` 分支在这里不存在。
+- **`neoforge.mods.toml` 必须写 `modLoader="javafml"` 和 `loaderVersion`**：fancymodloader 4.x 没有默认值，缺了启动就报错。
+- **编译要 `client-1.21.1-official.jar`，运行时 classpath 不能有它**：实例目录里的 `<版本>.jar` 只有 26 个 MC 入口类，真正的 7936 个类在 `libraries/net/minecraft/client/1.21.1/client-1.21.1-official.jar`，所以编译期把它加进 `gameClasspath`；但启动时 FML 的 `ProductionClientProvider` 自己用 `-srg.jar` + `-extra.jar` 拼 `minecraft` 模块，official jar 再上 classpath 就会撞成 `ResolutionException: Module minecraft contains package …`。
+- **启动方式是 `BootstrapLauncher`**：版本 json 的 jvm 段里带着 `-cp`、`-p`（模块路径）、`-DignoreList=client-extra,${version_name}.jar`、`-DlibraryDirectory`，`launch-test.py` 只负责替换占位符，别自己再拼一套。
+- **`Screen` 上还有 `hasShiftDown()`**，`ResourceKey` 取标识用 `location()`——这两处 26.x 的改法不要反向套回来。
 - **改版本号后要删 `build/resources`**，否则 `processResources` 的 expand 不重跑，产物名和 `neoforge.mods.toml` 里的版本会悄悄对不上。
-- **别用 `Get-Process java | Stop-Process -Force` 收尾**。Gradle 守护进程也是 java，一起杀掉之后下一次构建要重新起，特别慢。只杀命令行里带 `26.2-NeoForgeTest` 的那几个游戏进程。
-- **`mouseScrolled` 的参数个数按线不同**：1.20.1 是三个（`mouseX, mouseY, scrollY`），1.20.2 起多一个横向滚动量变成四个。少写一个会报「方法不会覆盖或实现超类型的方法」，编译器会把两种签名都念给你看。
+- **别用 `Get-Process java | Stop-Process -Force` 收尾**。Gradle 守护进程也是 java，一起杀掉之后下一次构建要重新起，特别慢。只杀命令行里带 `1.21.1-NeoForge_21.1.268` 的那几个游戏进程。
 
 ### 自检
 
-改完代码想快速验一遍，用环境变量打开自检：
+改完代码想快速验一遍，用启动脚本跑一遍：
 
 ```sh
-python tools\launch-test.py 120
+python tools\launch-test.py 120 --version 1.21.1-NeoForge_21.1.268
 ```
 
-脚本按 `versions\26.2-NeoForgeTest\26.2-NeoForgeTest.json` 拼启动命令，客户端起来后会跑一批不依赖资源包的断言，进世界之后再跑一批依赖资源包的（比如像素字和导出），结果打在 `versions\26.2-NeoForgeTest\logs\province-test-console.log`。
+脚本按 `versions\1.21.1-NeoForge_21.1.268\1.21.1-NeoForge_21.1.268.json` 拼启动命令，客户端起来后会跑一批不依赖资源包的断言，进世界之后再跑一批依赖资源包的（比如像素字和导出），结果打在 `versions\1.21.1-NeoForge_21.1.268\logs\province-test-console.log`。
+
+加 `--version` 是因为这个脚本同时服务 26.2 和 1.21.1 两个 NeoForge 实例，默认还是 `26.2-NeoForgeTest`。
 
 再加 `MCPROVINCE_AUTOWORLD=1` 会自动开一个名为 `New World` 的测试存档、造几块区划、截图、退出。
 
 ## 构建
 
-本机连不上 `maven.neoforged.net`，所以没有用 moddev，而是直接对着真装好的实例编译——编译期看到的 API 与运行时那份 NeoForge 26.2.0.95 逐字节一致。`build.gradle` 读版本 json 拼类路径，换机器或换实例时改里面的 `mcRoot` / `mcVersion` 两个常量。
+本机连不上 `maven.neoforged.net`，所以没有用 moddev，而是直接对着真装好的实例编译。编译类路径 = 版本 json 的 `libraries` + `neoforge-21.1.268-universal.jar` + 实例目录的 `<版本>.jar` + `libraries/net/minecraft/client/1.21.1/client-1.21.1-official.jar`（最后这只补 MC 的类，见上面的坑）。换机器或换实例时改 `build.gradle` 里的 `mcRoot` / `mcVersion` 两个常量。
 
 ```powershell
-Push-Location D:\DSH\mc-provinceNeo-ports\0.2.4\26.2-neoforge
+Push-Location D:\DSH\mc-provinceNeo-ports\0.2.4\1.21.1-neoforge
 .\gradlew.bat build --console=plain --offline
 ```
 
-产物只有本体一只，`ProvinceNeo-0.2.4+26.2.jar`。翻译包不在这个工程里，见 `D:\DSH\mc-province-translation\neoforge\26.2\`，那边单独构建 `ProvinceTranslationNeo-0.2.4.0.jar`。
+产物只有本体一只，`ProvinceNeo-0.2.4+1.21.1.jar`。翻译包不在这个工程里，见 `D:\DSH\mc-province-translation\neoforge\1.21.1\`，那边单独构建 `ProvinceTranslationNeo-0.2.4.0.jar`。
 
 版本都在 `gradle.properties`：`mod_version` 是模组版本，`minecraft_version` 是游戏版本，`neo_version` 是 NeoForge 版本。
 

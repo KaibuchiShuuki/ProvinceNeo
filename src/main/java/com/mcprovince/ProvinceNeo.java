@@ -9,15 +9,14 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
- * NeoForge 入口（纯客户端）。
+ * NeoForge 入口，纯客户端模组。
  *
- * <p>初始化推迟到第一个客户端 tick：NeoForge 的 {@code @Mod} 构造发生在
- * {@code Minecraft} 还没构造完的时候，那时 {@code options}、资源包、窗口都还不可用，
- * 而 Fabric 的 {@code ClientModInitializer} 是在构造末尾跑的。推迟一拍以后两边时序就一样了。</p>
+ * <p>构造发生在 mod loading 阶段，那时 {@code Minecraft} 还没构造出来，
+ * {@code ClientTickEvents} 之类的客户端对象一个都不能碰。所以构造里只挂监听器，
+ * 真正的初始化放到第一个 {@link ClientTickEvent.Post}。</p>
  */
 @Mod(value = McProvince.MOD_ID, dist = Dist.CLIENT)
 public final class ProvinceNeo {
@@ -25,10 +24,9 @@ public final class ProvinceNeo {
     private static boolean started;
 
     public ProvinceNeo(IEventBus modEventBus) {
-        // 快捷键要走 mod bus 的注册事件（KeyMapping 必须在 Options 加载之后建）。
+        // 按键只能在 mod 总线上注册，早了晚了都报「分类重复」或丢失。
         modEventBus.addListener(ProvinceKeys::register);
         NeoForge.EVENT_BUS.addListener(ProvinceNeo::onClientTick);
-        // 世界地图的叠层：全局监听 + 判类，不用 per-screen 注册。
         NeoForge.EVENT_BUS.addListener(ProvinceMapHook::onScreenRender);
     }
 

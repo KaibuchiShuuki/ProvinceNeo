@@ -24,7 +24,7 @@ public final class ProvinceClient {
         // 本体自带简中与英文；翻译模组带的其它语言要等 tick 里读到系统语言才切得过去。
         Language startup = ProvinceSettings.get().effectiveLanguage();
         Lang.setLanguage(Lang.available(startup) ? startup : Language.EN_US);
-        // 快捷键在 RegisterKeyMappingsEvent 里建；世界地图叠层是全局监听，都不在这里注册。
+        // 按键与屏幕事件在 ProvinceNeo 里挂（那两件事的时机由加载器决定）。
     }
 
     public static ProvinceData data() {
@@ -52,7 +52,7 @@ public final class ProvinceClient {
         }
     }
 
-    /** 由 {@code ClientTickEvent.Post} 每 tick 调用一次。 */
+    /** 由 NeoForge 的 {@code ClientTickEvent.Post} 每 tick 调用。 */
     public static void onEndTick(Minecraft minecraft) {
         syncLanguage(minecraft);
         String before = DATA.worldKey();

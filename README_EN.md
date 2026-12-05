@@ -11,17 +11,17 @@ Fully client-side: nothing is sent to the server, and nothing is written into ch
 
 | Requirement | Version |
 | --- | --- |
-| Minecraft | 26.2 |
-| NeoForge | 26.2.0.95 (the 26.2 line) |
-| Java | 25 |
+| Minecraft | 1.21.1 |
+| NeoForge | 21.1.268 (the 1.21.1 line) |
+| Java | 21 |
 | Xaero's World Map | 1.39.0 or newer (world map overlay and map export) |
 | Xaero's Minimap | the 26.x line (minimap overlay) |
 
 Xaero is optional to launch the game. Without it you simply won't see regions on the map, and the editor won't open.
 
-Drop `ProvinceNeo-0.2.4+26.2.jar` into `.minecraft/mods`. The part after `+` is **the Minecraft version this jar is built for** (the usual mod-jar convention). The download page carries one jar per game line while the mod's own version number stays the same, so pick the one that matches your game. Installing the wrong one stops the game at startup instead of quietly misbehaving.
+Drop `ProvinceNeo-0.2.4+1.21.1.jar` into `.minecraft/mods`. The part after `+` is **the Minecraft version this jar is built for** (the usual mod-jar convention). The download page carries one jar per game line while the mod's own version number stays the same, so pick the one that matches your game. Installing the wrong one stops the game at startup instead of quietly misbehaving.
 
-The mod ships with **简体中文** and **English**. For 繁體中文, Français, Русский, Español, 日本語 or 한국어, add **Province Translation Neo** (`ProvinceTranslationNeo-0.2.4.0.jar`). It carries the text plus an empty `@Mod` shell, since NeoForge refuses a mod with no entry point, and it targets the 26.2 line only. Drop it in `mods` next to the main mod.
+The mod ships with **简体中文** and **English**. For 繁體中文, Français, Русский, Español, 日本語 or 한국어, add **Province Translation Neo** (`ProvinceTranslationNeo-0.2.4.0.jar`). It carries the text plus an empty `@Mod` shell, since NeoForge refuses a mod with no entry point, and it targets the 1.21.1 line only. Drop it in `mods` next to the main mod.
 
 ## Using it
 
@@ -118,7 +118,7 @@ Under Settings → Interface → Display language. Switching takes effect immedi
 
 With the translation mod installed the language list gains a **"Follow the system"** entry, and only then can you pick the 繁體中文, Français, Русский, Español, 日本語 and 한국어 it brings. If the system language matches one that has text, that entry reads "Follow the system"; if it doesn't (German, Portuguese…), it reads "English (Default)" instead of offering you an option whose name doesn't match anything.
 
-The translation mod is not a pure resource pack on NeoForge — `javafml` refuses a mod with no entry point, so it carries an empty `@Mod` shell. Keep it in `mods` next to the main mod; it targets the 26.2 line only, and removing it drops you back to the two built-in languages. While it isn't installed, a small **?** sits to the left of the language row: hover it or click it and a bilingual note tells you where to download the pack.
+The translation mod is not a pure resource pack on NeoForge — `javafml` refuses a mod with no entry point, so it carries an empty `@Mod` shell. Keep it in `mods` next to the main mod; it targets the 1.21.1 line only, and removing it drops you back to the two built-in languages. While it isn't installed, a small **?** sits to the left of the language row: hover it or click it and a bilingual note tells you where to download the pack.
 
 How game languages are mapped: Classical Chinese (`lzh`) counts as Traditional Chinese — the classics are written in Traditional anyway; Traditional variants (`zh_tw` / `zh_hk` / `zh_mo` / `zh_hant`) share one set; Simplified and the remaining Chinese variants go to Simplified; English variants (`en_us` / `en_gb`) and Spanish variants (`es_es` / `es_mx`) fold into English and Spanish respectively. Anything else (German, Portuguese…) falls back to Simplified Chinese or English depending on whether the system language is Chinese, when only the base mod is installed.
 
@@ -303,44 +303,45 @@ Export is synchronous and takes seconds, so the button press only pushes "Export
 
 ### Gotchas when changing the code
 
-This section is about the 26.x line. Every version line shares the same logic; only the draw API splits in two: 26.x uses `GuiGraphicsExtractor` (`text` / `centeredText` / `outline`, with drawing split into a record pass and a render pass submitted at the end of the frame), while 1.20.x and 1.21.x use `GuiGraphics` (`drawString` / `drawCenteredString` / `renderOutline`, drawn immediately). Check which port you have open before touching screen code.
+This section covers the 1.21.1 line. Every line shares the same logic; only the drawing API splits in two: 26.x uses `GuiGraphicsExtractor` (record now, submit at end of frame), 1.20.x and 1.21.x use `GuiGraphics` (`drawString` / `drawCenteredString` / `renderOutline`, drawn immediately). Check which port you opened before touching screen code.
 
-These are the ones hit on 26.2:
+These are the ones hit on 1.21.1:
 
-- **Key category lang keys are singular**: `key.category.mc-province.main`. The plural form `key.categories.…` belongs to `KeyMapping` before 1.21; 26.2 only accepts the singular, and a wrong key shows the raw key name in the UI.
-- **`Screen` no longer has `hasShiftDown()`.** Ask GLFW directly: `InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), InputConstants.KEY_LSHIFT)`, once for each Shift.
-- **`ResourceKey` identifies with `identifier()`**, not `location()`.
-- **`EditSession.onRelease()` takes no arguments**; early versions passed a coordinate.
-- **`VectorShape` has `contains(double, double)`**, so point-testing doesn't need to fetch the `Area` first.
-- **`CompoundTag` has no `getIntArrayOr(String, int[])`.** A comma-separated `String` is the easiest way to store a list of ints (`collapsed` works that way).
-- **Delete `build/resources` after changing the version number**, otherwise `processResources` won't re-expand and the jar name silently disagrees with the version in `neoforge.mods.toml`.
-- **Don't finish with `Get-Process java | Stop-Process -Force`.** Gradle daemons are java too, and killing them means a slow cold start on the next build. Only kill the game processes whose command line contains `26.2-NeoForgeTest`.
-- **`mouseScrolled` has a different arity per line**: three arguments on 1.20.1 (`mouseX, mouseY, scrollY`), four from 1.20.2 on with a horizontal scroll amount. Getting it wrong reports "method does not override or implement a method from a supertype" and the compiler prints both signatures.
+- **Key categories are still `String`**: `key.categories.mc-province.main` (plural). `RegisterKeyMappingsEvent` only has `register(KeyMapping)` and no `registerCategory`, so there is no `KeyMapping.Category` to register as on 26.x.
+- **`IModFile` has no `getContents()`**: fancymodloader on 1.21.1 only offers `findResource(String...)` and `getSecureJar()`. `core/ModResources` therefore resolves a `Path` through `findResource` and opens it with `Files.newInputStream`; the 26.2 `JarContents` branch does not exist here.
+- **`neoforge.mods.toml` must set `modLoader="javafml"` and `loaderVersion`**: fancymodloader 4.x has no defaults, and startup fails without them.
+- **Compile against `client-1.21.1-official.jar`, but keep it off the runtime classpath**: the instance's `<version>.jar` holds only 26 MC entry classes; the real 7936 live in `libraries/net/minecraft/client/1.21.1/client-1.21.1-official.jar`, so the build adds that jar to `gameClasspath`. At runtime FML's `ProductionClientProvider` assembles the `minecraft` module from `-srg.jar` plus `-extra.jar` itself, and an official jar on the classpath collides with `ResolutionException: Module minecraft contains package …`.
+- **Startup goes through `BootstrapLauncher`**: the version json's jvm block already carries `-cp`, `-p` (module path), `-DignoreList=client-extra,${version_name}.jar` and `-DlibraryDirectory`; `launch-test.py` only fills the placeholders, so don't assemble a second set yourself.
+- **`Screen` still has `hasShiftDown()`**, and `ResourceKey` identifies with `location()` — do not port the 26.x rewrites back into this line.
+- **Delete `build/resources` after changing the version number**, otherwise `processResources` skips the expand and the jar name silently disagrees with `neoforge.mods.toml`.
+- **Don't finish with `Get-Process java | Stop-Process -Force`.** Gradle daemons are java too, and killing them means a slow cold start on the next build. Only kill the game processes whose command line contains `1.21.1-NeoForge_21.1.268`.
 
 ### Self-test
 
-To verify a change quickly, turn the self-test on with an environment variable:
+To verify a change quickly, run the launcher:
 
 ```sh
-python tools\launch-test.py 120
+python tools\launch-test.py 120 --version 1.21.1-NeoForge_21.1.268
 ```
 
-The script assembles the launch command from `versions\26.2-NeoForgeTest\26.2-NeoForgeTest.json`. Once the client is up it runs the assertions that need no resource pack, and after a world loads the ones that do (pixel font, export), writing results to `versions\26.2-NeoForgeTest\logs\province-test-console.log`.
+The script assembles the launch command from `versions\1.21.1-NeoForge_21.1.268\1.21.1-NeoForge_21.1.268.json`. Once the client is up it runs the assertions that need no resource pack, and after a world loads the ones that do (pixel font, export), writing results to `versions\1.21.1-NeoForge_21.1.268\logs\province-test-console.log`.
 
-Add `MCPROVINCE_AUTOWORLD=1` and it opens a test world called `New World`, builds a couple of provinces, takes a screenshot and quits.
+`--version` exists because the same script serves both NeoForge instances; it still defaults to `26.2-NeoForgeTest`.
+
+Add `MCPROVINCE_AUTOWORLD=1` to open a test world named `New World`, create a few regions, take a screenshot and quit.
 
 ## Building
 
-This machine cannot reach `maven.neoforged.net`, so the project does not use moddev: it compiles straight against the installed instance, which means the compile-time API is byte-for-byte the NeoForge 26.2.0.95 that runs it. `build.gradle` builds the classpath from the version json; change its `mcRoot` / `mcVersion` constants when moving to another machine or instance.
+This machine cannot reach `maven.neoforged.net`, so the project does not use moddev and compiles straight against the installed instance. The compile classpath is the version json's `libraries`, plus `neoforge-21.1.268-universal.jar`, plus the instance's `<version>.jar`, plus `libraries/net/minecraft/client/1.21.1/client-1.21.1-official.jar` (the last one supplies the MC classes; see the gotcha above). Change the `mcRoot` / `mcVersion` constants in `build.gradle` when moving to another machine or instance.
 
 ```powershell
-Push-Location D:\DSH\mc-provinceNeo-ports\0.2.4\26.2-neoforge
+Push-Location D:\DSH\mc-provinceNeo-ports\0.2.4\1.21.1-neoforge
 .\gradlew.bat build --console=plain --offline
 ```
 
-Only the mod itself is produced, `ProvinceNeo-0.2.4+26.2.jar`. The translation pack is not part of this project: it lives in `D:\DSH\mc-province-translation\neoforge\26.2\` and builds `ProvinceTranslationNeo-0.2.4.0.jar` there.
+Only the mod itself is produced, `ProvinceNeo-0.2.4+1.21.1.jar`. The translation pack is not part of this project: it lives in `D:\DSH\mc-province-translation\neoforge\1.21.1\` and builds `ProvinceTranslationNeo-0.2.4.0.jar` there.
 
-Versions live in `gradle.properties`: `mod_version` for the mod, `minecraft_version` for the game and `neo_version` for NeoForge.
+Versions live in `gradle.properties`: `mod_version` is the mod version, `minecraft_version` the game version, `neo_version` the NeoForge version.
 
 The two NeoForge Xaero jars in `_refs/` are compileOnly and never ship.
 
@@ -351,18 +352,18 @@ src/main/java/com/mcprovince/
   ProvinceNeo.java           NeoForge entry point: @Mod constructor wires events, first client tick loads data
   McProvince.java            mod id and logger
   ProvinceSelfTest.java      self-test
-  core/                      shapes, snapping, provinces, level names, area formatting, spatial index; ModResources reads resources across mods
-  data/                      NBT IO and per-world isolation
-  edit/                      edit session, tools, history, the raster the magic wand uses
+  core/                      shapes, snapping, regions, tier names, area format, spatial index; ModResources reads other mods' resources
+  data/                      NBT reading/writing and world isolation
+  edit/                      edit session, tools, history, the plane map behind the magic wand
   client/                    keybinds, edit state, settings, export, pixel font
-  client/gui/                tree, naming, new-level-name and settings screens, plus the shared Ui and ScrollViewport
-  client/render/             world-map overlay, minimap overlay, renderer, projections
-  mixin/                     minimap injection points and the raw keyboard / mouse hooks
+  client/gui/                tree, naming, new-tier and settings screens plus the shared Ui and ScrollViewport
+  client/render/             world map overlay, minimap overlay, renderer, projections
+  mixin/                     minimap injection points and the raw keyboard/mouse hooks
 src/main/resources/
   META-INF/neoforge.mods.toml
   mc-province.mixins.json
   mc-province.minimap.mixins.json
   assets/mc-province/
-    icon.png                 mod icon (the one the mod list shows)
+    icon.png                 mod icon (the one in the mod list)
     lang/                    built-in text: Simplified Chinese (zh_cn.json) and English (en_us.json)
 ```

@@ -11,14 +11,15 @@ base {
     archivesName = "ProvinceNeo"
 }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 // 本机连不上 maven.neoforged.net（TLS / 连接超时），NeoForm 管线起不来，
-// 所以不走 moddev：直接对着这台机器上真装好的 26.2-NeoForgeTest 实例编译。
-// 类路径 = 该版本 json 里的全部库 + NeoForge universal + patched 客户端 jar，
-// 编译期看到的 API 与运行时那份 NeoForge 26.2.0.95 逐字节一致。
+// 所以不走 moddev：直接对着这台机器上真装好的 1.21.1-NeoForge_21.1.268 实例编译。
+// 类路径 = 该版本 json 里的全部库 + 实例自带的客户端 jar，再补 NeoForge universal。
+// 1.21.1 的 NeoForge 是 BootStrapLauncher 形态，没有独立的 patched client jar，
+// 客户端类就在版本目录那只 26 MB 的 jar 里，编译期看到的 API 与运行时一致。
 def mcRoot = file('D:/我的文件/Minecraft/.minecraft')
-def mcVersion = '26.2-NeoForgeTest'
+def mcVersion = '1.21.1-NeoForge_21.1.268'
 def versionMeta = new JsonSlurper().parse(file("${mcRoot}/versions/${mcVersion}/${mcVersion}.json"))
 
 def gameClasspath = versionMeta.libraries.collect { it.downloads?.artifact?.path }
@@ -26,8 +27,9 @@ def gameClasspath = versionMeta.libraries.collect { it.downloads?.artifact?.path
         .collect { file("${mcRoot}/libraries/${it}") } as List
 
 gameClasspath += [
-        file("${mcRoot}/libraries/net/neoforged/neoforge/26.2.0.95/neoforge-26.2.0.95-universal.jar"),
-        file("${mcRoot}/libraries/net/neoforged/minecraft-client-patched/26.2.0.95/minecraft-client-patched-26.2.0.95.jar"),
+        file("${mcRoot}/libraries/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-universal.jar"),
+        // 实例目录那只 26 MB 的 jar 只有入口类（Main 等），真身在这里：官方映射名的完整客户端。
+        file("${mcRoot}/libraries/net/minecraft/client/1.21.1/client-1.21.1-official.jar"),
         file("${mcRoot}/versions/${mcVersion}/${mcVersion}.jar"),
 ]
 gameClasspath = gameClasspath.findAll { it.exists() }
