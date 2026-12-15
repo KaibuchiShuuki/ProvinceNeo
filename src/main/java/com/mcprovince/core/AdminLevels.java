@@ -381,7 +381,7 @@ public final class AdminLevels {
             return;
         }
         try {
-            CompoundTag tag = NbtIo.readCompressed(path, NbtAccounter.create(8388608L));
+            CompoundTag tag = NbtIo.readCompressed(path, NbtAccounter.create(128L * 1024 * 1024));
             ListTag list = NbtCompat.listOr(tag, "levels");
             for (int i = 0; i < list.size(); i++) {
                 CompoundTag entry = NbtCompat.compoundOr(list, i);
@@ -401,6 +401,8 @@ public final class AdminLevels {
             }
         } catch (IOException e) {
             LOGGER.error("读取自定义级别名失败：{}", path, e);
+        } catch (RuntimeException e) {
+            LOGGER.error("自定义级别名文件无法解析：{}", path, e);
         }
     }
 

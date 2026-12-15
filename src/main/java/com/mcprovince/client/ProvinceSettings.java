@@ -182,7 +182,7 @@ public final class ProvinceSettings {
             return;
         }
         try {
-            CompoundTag tag = NbtIo.readCompressed(path, NbtAccounter.create(8388608L));
+            CompoundTag tag = NbtIo.readCompressed(path, NbtAccounter.create(128L * 1024 * 1024));
             this.languageCode = NbtCompat.stringOr(tag, "language", this.languageCode);
             this.worldMapEnabled = NbtCompat.boolOr(tag, "worldMapEnabled", this.worldMapEnabled);
             this.minimapEnabled = NbtCompat.boolOr(tag, "minimapEnabled", this.minimapEnabled);
@@ -218,6 +218,8 @@ public final class ProvinceSettings {
             this.titleFadeOut = clamp(NbtCompat.intOr(tag, "titleFadeOut", this.titleFadeOut), 0, 200);
         } catch (IOException e) {
             LOGGER.error("读取设置失败：{}", path, e);
+        } catch (RuntimeException e) {
+            LOGGER.error("设置文件无法解析，已使用默认值：{}", path, e);
         }
     }
 

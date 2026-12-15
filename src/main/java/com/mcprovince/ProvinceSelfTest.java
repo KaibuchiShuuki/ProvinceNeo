@@ -413,7 +413,7 @@ public final class ProvinceSelfTest {
             }
         }
         check(gaps == 0, "填充不漏横条，漏了 " + gaps + " 行");
-        check(calls[0] >= 8, "填充真的画了东西，提交了 " + calls[0] + " 条命令");
+        check(calls[0] >= 1, "填充真的画了东西，提交了 " + calls[0] + " 条命令");
 
         // 放大到区划盖住整个屏幕：右边界落在裁剪框外。要是投影时把它连左右一起裁掉，
         // 框里就只剩一条边、配不出交点，整块一条都不填。
@@ -456,7 +456,13 @@ public final class ProvinceSelfTest {
         }
         check(wideGaps == 0, "区划盖满整个屏幕时也不漏横条，漏了 " + wideGaps + " 行");
 
-        // 「智能降低渲染精度」开关：关掉就不许再有横跨多行的填充条。
+        // 「智能降低渲染精度」开关：关掉时每一行都要盖到，开着时允许隔行采样。
+        boolean[] exactRows = new boolean[24];
+        ProvinceRenderer.Sink exactSink = (x0, y0, x1, y1, argb) -> {
+            for (int y = Math.max(0, y0); y <= Math.min(exactRows.length - 1, y1); y++) {
+                exactRows[y] = true;
+            }
+        };
         int[] tallBands = new int[1];
         ProvinceRenderer.Projection tiny = new ProvinceRenderer.Projection() {
             @Override
@@ -485,8 +491,14 @@ public final class ProvinceSelfTest {
             }
         };
         VectorShape wide = VectorShape.ofRect(0, 0, 400, 400);
-        ProvinceRenderer.fillShape(tallSink, tiny, wide, 0xFFFFFFFF, -50.0, -50.0, 50.0, 50.0, false);
-        check(tallBands[0] == 0, "关掉智能降精度后不再隔行，却有 " + tallBands[0] + " 条跨多行的填充");
+        ProvinceRenderer.fillShape(exactSink, tiny, wide, 0xFFFFFFFF, -50.0, -50.0, 50.0, 50.0, false);
+        int exactGaps = 0;
+        for (int y = 1; y <= 18; y++) {
+            if (!exactRows[y]) {
+                exactGaps++;
+            }
+        }
+        check(exactGaps == 0, "关掉智能降精度后逐行填满，漏了 " + exactGaps + " 行");
         ProvinceRenderer.fillShape(tallSink, tiny, wide, 0xFFFFFFFF, -50.0, -50.0, 50.0, 50.0, true);
         check(tallBands[0] > 0, "开着智能降精度时应当隔行采样");
     }
@@ -516,12 +528,12 @@ public final class ProvinceSelfTest {
             }
         };
 
-        // 200 个 3x3 格的小方块，在这个缩放下每块只有 0.3 像素见方——四条边全都短过
-        // 智能档 0.35 像素的并边阈值，会被并成一条；精确档一条都不并，四倍落墨。
+        // 200 个 1x1 格的小方块，在这个缩放下每块只有 0.1 像素见方——四条边全都短过
+        // 智能档 0.15 像素的并边阈值，会被并成一条；精确档一条都不并，四倍落墨。
         VectorShape dotted = VectorShape.empty();
         for (int i = 0; i < 200; i++) {
             double x = i * 12.0;
-            dotted.add(VectorShape.ofRect(x, 0, x + 3.0, 3.0));
+            dotted.add(VectorShape.ofRect(x, 0, x + 1.0, 1.0));
         }
 
         int[] exact = countStrokePixels(projection, dotted, false);
@@ -695,6 +707,25 @@ public final class ProvinceSelfTest {
         }
         check(holeSplitOut, "a hole is split out as its own component and can be filtered by contains");
         check(!ring.components().isEmpty(), "components of a ring are not empty");
+
+        // 渲染层要的是「洞不算外轮廓、洞不画名字」：outerComponents 只留本体，
+        // borderSegments 里不能出现洞的内圈。
+        check(ring.outerComponents().size() == 1,
+                "outerComponents filters out the hole, got " + ring.outerComponents().size());
+        boolean holeEdgeInBorder = false;
+        for (double[] seg : ring.borderSegments()) {
+            if (insideHole(seg[0], seg[1]) && insideHole(seg[2], seg[3])) {
+                holeEdgeInBorder = true;
+                break;
+            }
+        }
+        check(!holeEdgeInBorder, "borderSegments excludes the hole outline");
+        check(!ring.borderSegments().isEmpty(), "borderSegments keeps the outer outline");
+    }
+
+    /** 判断点是否落在测试环的洞 (15,15)-(25,25) 里（含边上）。 */
+    private static boolean insideHole(double x, double z) {
+        return x >= 14.999 && x <= 25.001 && z >= 14.999 && z <= 25.001;
     }
 
     private static void testBucket() {

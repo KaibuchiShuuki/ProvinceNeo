@@ -25,6 +25,8 @@ import java.util.Locale;
 public final class ProvinceData {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("mc-province");
+    /** 读取区划数据时允许的 NBT 字节上限（旧值 8 MB 会在大地图上直接抛异常）。 */
+    private static final long MAX_NBT_BYTES = 128L * 1024 * 1024;
     private static final String DIR_NAME = "province";
     private static final String WORLD_DIR = "worlds";
     private static final String EXPORT_DIR = "exports";
@@ -107,7 +109,7 @@ public final class ProvinceData {
             return;
         }
         try {
-            CompoundTag tag = NbtIo.readCompressed(this.file, NbtAccounter.create(8388608L));
+            CompoundTag tag = NbtIo.readCompressed(this.file, NbtAccounter.create(MAX_NBT_BYTES));
             boolean legacy = ProvinceNbt.read(tag, this.store);
             LOGGER.info("载入 {} 个行政区划（{}）", this.store.size(), this.worldKey);
             if (legacy) {
@@ -118,6 +120,27 @@ public final class ProvinceData {
             }
         } catch (IOException e) {
             LOGGER.error("读取行政区划数据失败：{}", this.file, e);
+            backUpFailedFile();
+        } catch (RuntimeException e) {
+            // NBT 超限 / 结构损坏等会抛非受检异常；在这里兜住，绝不让它把进存档的流程带崩。
+            LOGGER.error("行政区划数据无法解析，已跳过：{}", this.file, e);
+            backUpFailedFile();
+        }
+    }
+
+    /** 读档失败时留一份原文件副本，免得后续保存把唯一的数据盖掉。 */
+    private void backUpFailedFile() {
+        if (this.file == null || !Files.exists(this.file)) {
+            return;
+        }
+        try {
+            Path backup = this.file.resolveSibling(this.file.getFileName() + ".failed-backup");
+            if (!Files.exists(backup)) {
+                Files.copy(this.file, backup);
+                LOGGER.warn("已把无法读取的区划文件备份到 {}", backup);
+            }
+        } catch (IOException e) {
+            LOGGER.error("备份区划文件失败：{}", this.file, e);
         }
     }
 

@@ -391,7 +391,7 @@ public final class MapExporter {
         double maxX = Double.NEGATIVE_INFINITY;
         double maxZ = Double.NEGATIVE_INFINITY;
         for (Province province : store.renderOrder()) {
-            for (VectorShape part : province.shape().components()) {
+            for (VectorShape part : province.shape().outerComponents()) {
                 VectorShape.Bounds bounds = part.bounds();
                 if (bounds == null) {
                     continue;
@@ -645,7 +645,7 @@ public final class MapExporter {
                 boolean force = attempt >= 5;
                 VectorShape bestPart = null;
                 double bestArea = -1.0;
-                for (VectorShape part : province.shape().components()) {
+                for (VectorShape part : province.shape().outerComponents()) {
                     VectorShape.Bounds partBounds = part.bounds();
                     if (partBounds == null) {
                         continue;

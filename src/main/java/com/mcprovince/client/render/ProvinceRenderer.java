@@ -319,7 +319,7 @@ public final class ProvinceRenderer {
                         clipMinX, clipMinY, clipMaxX, clipMaxY, settings.smartFill);
             }
             if (stroked) {
-                projectEdges(blockProjection, province.shape().segments(), clipMinX, clipMinY, clipMaxX, clipMaxY,
+                projectEdges(blockProjection, province.shape().borderSegments(), clipMinX, clipMinY, clipMaxX, clipMaxY,
                         settings.smartStroke ? MIN_EDGE_PIXELS : 0.0);
                 strokeProjected(sink, province.color(), settings.borderWidthPixels(), settings.borderStyle,
                         clipMinX, clipMinY, clipMaxX, clipMaxY, MAX_STROKE_DOTS,
@@ -649,7 +649,9 @@ public final class ProvinceRenderer {
 
         // 返回「这一块的名字到底有没有落到屏幕上」：一块都没画出来时，序号标记会顶上来。
         boolean drawn = false;
-        for (VectorShape part : shape.components()) {
+        // 洞不算一块地：坐标落在洞上时不放名字（以前洞也会被拆成 component，于是在省内
+        // 的细缝上多出一串同名标签，还把单槽落点缓存冲得每帧重算）。
+        for (VectorShape part : shape.outerComponents()) {
             VectorShape.Bounds bounds = part.bounds();
             if (bounds == null) {
                 continue;
@@ -726,7 +728,8 @@ public final class ProvinceRenderer {
         double cx = bounds.centerX();
         double cz = bounds.centerZ();
         // 中心那一处就装得下的话没什么好挑的。
-        if (shape.contains(cx, cz) && fitScore(inside, cx, cz, halfW, halfH) >= FIT_PROBES.length) {
+        if (shape.contains(cx, cz) && inside.contains(cx, cz)
+                && fitScore(inside, cx, cz, halfW, halfH) >= FIT_PROBES.length) {
             return new double[] {cx, cz};
         }
 
@@ -739,7 +742,7 @@ public final class ProvinceRenderer {
         double looseDist = Double.MAX_VALUE;
         for (double z = bounds.minZ(); z <= bounds.maxZ(); z += stepZ) {
             for (double x = bounds.minX(); x <= bounds.maxX(); x += stepX) {
-                if (!shape.contains(x, z)) {
+                if (!shape.contains(x, z) || !inside.contains(x, z)) {
                     continue;
                 }
                 double distance = (x - cx) * (x - cx) + (z - cz) * (z - cz);
@@ -1271,7 +1274,7 @@ public final class ProvinceRenderer {
         if (shape == null || shape.isEmpty() || budget <= 0) {
             return 0;
         }
-        projectEdges(projection, shape.segments(), -1.0E9, -1.0E9, 1.0E9, 1.0E9, MIN_EDGE_PIXELS);
+        projectEdges(projection, shape.borderSegments(), -1.0E9, -1.0E9, 1.0E9, 1.0E9, MIN_EDGE_PIXELS);
         int radius = Math.max(0, (int) Math.round(halfWidth));
         // 编辑器预览走智能档：它自带 budget，缩得很小时得让间距机制能省下力气。
         strokeProjected(sink, color, radius * 2, BorderStyle.LINE,

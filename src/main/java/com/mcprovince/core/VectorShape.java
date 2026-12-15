@@ -59,6 +59,12 @@ public final class VectorShape {
     /** {@link #components()} 的缓存。 */
     private List<VectorShape> componentCache;
 
+    /** {@link #outerComponents()} 的缓存。 */
+    private List<VectorShape> outerComponentCache;
+
+    /** {@link #borderSegments()} 的缓存。 */
+    private List<double[]> borderSegmentCache;
+
     private VectorShape(Area area) {
         this.area = area;
     }
@@ -66,6 +72,8 @@ public final class VectorShape {
     private void invalidate() {
         this.segmentCache = null;
         this.componentCache = null;
+        this.outerComponentCache = null;
+        this.borderSegmentCache = null;
     }
 
     /**
@@ -117,6 +125,70 @@ public final class VectorShape {
         if (!part.isEmpty()) {
             parts.add(new VectorShape(part));
         }
+    }
+
+    /**
+     * 只保留真正落在区划本体里的那几块，洞不算。
+     *
+     * <p>{@link #components()} 会把洞的轮廓也拆成独立的块；拿它画名字、算范围就会在洞上
+     * 也放一个名字。这里用与本体求交的结果把它们滤掉，结果同样缓存到形状变化为止。</p>
+     */
+    public List<VectorShape> outerComponents() {
+        if (this.outerComponentCache != null) {
+            return this.outerComponentCache;
+        }
+        List<VectorShape> out = new ArrayList<>();
+        for (VectorShape part : components()) {
+            Area overlap = new Area(part.area);
+            overlap.intersect(this.area);
+            if (!overlap.isEmpty()) {
+                out.add(part);
+            }
+        }
+        this.outerComponentCache = out;
+        return out;
+    }
+
+    /**
+     * 只含外轮廓的线段表（洞的内圈不算），描边用。
+     *
+     * <p>洞的轮廓同样属于 {@link #segments()}，但描它是区划内部的一圈线——地图缩小时
+     * 窄洞的上下两条边会叠成一条贯穿省内的横线。画填充仍用完整 {@link #segments()}</p>。
+     */
+    public List<double[]> borderSegments() {
+        if (this.borderSegmentCache != null) {
+            return this.borderSegmentCache;
+        }
+        List<double[]> out = new ArrayList<>();
+        if (this.area.isEmpty()) {
+            this.borderSegmentCache = out;
+            return out;
+        }
+        for (double[] part : outlinePoints()) {
+            if (part.length < 6 || !touchesInterior(part)) {
+                continue;
+            }
+            int count = part.length / 2;
+            for (int i = 0; i < count; i++) {
+                int j = (i + 1) % count;
+                out.add(new double[] {part[2 * i], part[2 * i + 1], part[2 * j], part[2 * j + 1]});
+            }
+        }
+        this.borderSegmentCache = out;
+        return out;
+    }
+
+    /** 这条子路径圈出来的区域有没有和区划本体相交；洞整块落在本体外面。 */
+    private boolean touchesInterior(double[] part) {
+        Path2D.Double path = new Path2D.Double(Path2D.WIND_NON_ZERO);
+        path.moveTo(part[0], part[1]);
+        for (int i = 2; i + 1 < part.length; i += 2) {
+            path.lineTo(part[i], part[i + 1]);
+        }
+        path.closePath();
+        Area overlap = new Area(path);
+        overlap.intersect(this.area);
+        return !overlap.isEmpty();
     }
 
     public static VectorShape empty() {
