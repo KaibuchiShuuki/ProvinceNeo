@@ -94,6 +94,7 @@ public final class ProvinceSettings {
     }
     /** 选区笔 / 选区擦在屏幕上的粗细（像素）。只影响这两个工具。 */
     public int brushPixels = 9;
+    public int waterThreshold = 10_000;
     /**
      * 序号标记：地名在屏幕上挤不下、被整块藏起来的区划，改在它身上标一个带圈数字，
      * 屏幕角落再列出这些数字分别是谁。默认关。
@@ -182,7 +183,7 @@ public final class ProvinceSettings {
             return;
         }
         try {
-            CompoundTag tag = NbtIo.readCompressed(path, NbtAccounter.create(128L * 1024 * 1024));
+            CompoundTag tag = NbtIo.readCompressed(path, NbtAccounter.create(8L * 1024 * 1024));
             this.languageCode = NbtCompat.stringOr(tag, "language", this.languageCode);
             this.worldMapEnabled = NbtCompat.boolOr(tag, "worldMapEnabled", this.worldMapEnabled);
             this.minimapEnabled = NbtCompat.boolOr(tag, "minimapEnabled", this.minimapEnabled);
@@ -203,6 +204,7 @@ public final class ProvinceSettings {
             this.smartFill = NbtCompat.boolOr(tag, "smartFill", this.smartFill);
             this.smartStroke = NbtCompat.boolOr(tag, "smartStroke", this.smartStroke);
             this.brushPixels = clamp(NbtCompat.intOr(tag, "brushPixels", this.brushPixels), 2, 48);
+            this.waterThreshold = clamp(NbtCompat.intOr(tag, "waterThreshold", this.waterThreshold), 0, 1_000_000_000);
             this.serialMarks = NbtCompat.boolOr(tag, "serialMarks", this.serialMarks);
             this.serialCorner = SerialCorner.byName(NbtCompat.stringOr(tag, "serialCorner", this.serialCorner.name()));
             this.areaInKilo = NbtCompat.boolOr(tag, "areaInKilo", this.areaInKilo);
@@ -216,10 +218,8 @@ public final class ProvinceSettings {
             this.titleFadeIn = clamp(NbtCompat.intOr(tag, "titleFadeIn", this.titleFadeIn), 0, 200);
             this.titleStay = clamp(NbtCompat.intOr(tag, "titleStay", this.titleStay), 10, 600);
             this.titleFadeOut = clamp(NbtCompat.intOr(tag, "titleFadeOut", this.titleFadeOut), 0, 200);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             LOGGER.error("读取设置失败：{}", path, e);
-        } catch (RuntimeException e) {
-            LOGGER.error("设置文件无法解析，已使用默认值：{}", path, e);
         }
     }
 
@@ -246,6 +246,7 @@ public final class ProvinceSettings {
         tag.putInt("fillOpacity", this.fillOpacityPercent);
         tag.putBoolean("smartFill", this.smartFill);
         tag.putBoolean("smartStroke", this.smartStroke);
+        tag.putInt("waterThreshold", this.waterThreshold);
         tag.putInt("brushPixels", this.brushPixels);
         tag.putBoolean("serialMarks", this.serialMarks);
         tag.putString("serialCorner", this.serialCorner.name());
@@ -266,7 +267,7 @@ public final class ProvinceSettings {
                 Files.createDirectories(parent);
             }
             NbtIo.writeCompressed(tag, path);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             LOGGER.error("保存设置失败：{}", path, e);
         }
     }

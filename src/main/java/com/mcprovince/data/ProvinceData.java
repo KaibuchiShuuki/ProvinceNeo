@@ -19,14 +19,11 @@ import java.nio.file.Path;
 import java.util.Locale;
 
 /**
- * 玩家的行政区划数据。存在客户端配置目录里，按「存档 / 服务器」分开存放，
- * 和 Xaero 的路径点一样属于玩家自己的资料。
+ * 单人数据跟随存档，联机数据按服务器地址保存在客户端。不同维度分别存储。
  */
 public final class ProvinceData {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("mc-province");
-    /** 读取区划数据时允许的 NBT 字节上限（旧值 8 MB 会在大地图上直接抛异常）。 */
-    private static final long MAX_NBT_BYTES = 128L * 1024 * 1024;
     private static final String DIR_NAME = "province";
     private static final String WORLD_DIR = "worlds";
     private static final String EXPORT_DIR = "exports";
@@ -35,6 +32,7 @@ public final class ProvinceData {
     private Path file;
     private String worldKey;
     private boolean dirty;
+    private boolean readFailed;
 
     public ProvinceStore store() {
         return this.store;
@@ -48,6 +46,11 @@ public final class ProvinceData {
         return this.worldKey;
     }
 
+    public void installPrepared(ProvinceStore prepared) {
+        this.store = prepared;
+        this.dirty = true;
+    }
+
     public void markDirty() {
         this.dirty = true;
     }
@@ -58,7 +61,7 @@ public final class ProvinceData {
         if (key.equals(this.worldKey)) {
             return;
         }
-        saveNow();
+        save();
         this.worldKey = key;
         this.file = dataDir(minecraft).resolve(dimensionKey(minecraft) + ".nbt");
         load();
@@ -104,13 +107,16 @@ public final class ProvinceData {
 
     public void load() {
         this.store = new ProvinceStore();
+        this.readFailed = false;
         this.dirty = false;
-        if (this.file == null || !Files.exists(this.file)) {
+        if (this.file == null || Files.notExists(this.file)) {
             return;
         }
         try {
-            CompoundTag tag = NbtIo.readCompressed(this.file, NbtAccounter.create(MAX_NBT_BYTES));
-            boolean legacy = ProvinceNbt.read(tag, this.store);
+            CompoundTag tag = NbtIo.readCompressed(this.file, NbtAccounter.create(128L * 1024 * 1024));
+            ProvinceStore incoming = new ProvinceStore();
+            boolean legacy = ProvinceNbt.read(tag, incoming);
+            this.store = incoming;
             LOGGER.info("载入 {} 个行政区划（{}）", this.store.size(), this.worldKey);
             if (legacy) {
                 // 老存档的曲线边界已经吸附到方块格线上了，立刻回写，省得每次进存档都重算一遍。
@@ -118,29 +124,15 @@ public final class ProvinceData {
                 saveNow();
                 LOGGER.info("已把旧版曲线边界吸附到方块格线上（{}）", this.worldKey);
             }
-        } catch (IOException e) {
-            LOGGER.error("读取行政区划数据失败：{}", this.file, e);
-            backUpFailedFile();
-        } catch (RuntimeException e) {
-            // NBT 超限 / 结构损坏等会抛非受检异常；在这里兜住，绝不让它把进存档的流程带崩。
-            LOGGER.error("行政区划数据无法解析，已跳过：{}", this.file, e);
-            backUpFailedFile();
-        }
-    }
-
-    /** 读档失败时留一份原文件副本，免得后续保存把唯一的数据盖掉。 */
-    private void backUpFailedFile() {
-        if (this.file == null || !Files.exists(this.file)) {
-            return;
-        }
-        try {
-            Path backup = this.file.resolveSibling(this.file.getFileName() + ".failed-backup");
-            if (!Files.exists(backup)) {
-                Files.copy(this.file, backup);
-                LOGGER.warn("已把无法读取的区划文件备份到 {}", backup);
+        } catch (IOException | RuntimeException e) {
+            this.readFailed = true;
+            try {
+                Path backup = file.resolveSibling(file.getFileName() + ".failed-backup");
+                if (Files.notExists(backup)) Files.copy(file, backup);
+            } catch (IOException | RuntimeException problem) {
+                e.addSuppressed(problem);
             }
-        } catch (IOException e) {
-            LOGGER.error("备份区划文件失败：{}", this.file, e);
+            LOGGER.error("读取行政区划数据失败：{}", this.file, e);
         }
     }
 
@@ -159,9 +151,22 @@ public final class ProvinceData {
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            NbtIo.writeCompressed(ProvinceNbt.write(this.store), this.file);
+            Path destination = readFailed ? file.resolveSibling(file.getFileName() + ".recovery") : file;
+            Path temp = Files.createTempFile(destination.toAbsolutePath().getParent(), ".province-", ".tmp");
+            try {
+                NbtIo.writeCompressed(ProvinceNbt.write(this.store), temp);
+                try {
+                    Files.move(temp, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
+                    Files.move(temp, destination, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+                if (readFailed) LOGGER.warn("原档读取失败，编辑结果另存至 {}", destination);
+            } finally {
+                Files.deleteIfExists(temp);
+            }
             this.dirty = false;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             LOGGER.error("保存行政区划数据失败：{}", this.file, e);
         }
     }
@@ -188,7 +193,7 @@ public final class ProvinceData {
         }
         IntegratedServer integrated = minecraft.getSingleplayerServer();
         if (integrated != null) {
-            Path directory = integrated.getServerDirectory();
+            Path directory = integrated.getWorldPath(LevelResource.ROOT).normalize();
             if (directory != null && directory.getFileName() != null) {
                 return "world_" + sanitize(directory.getFileName().toString());
             }

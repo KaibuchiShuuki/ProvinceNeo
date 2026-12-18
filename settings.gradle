@@ -4,4 +4,4 @@ pluginManagement {
     }
 }
 
-rootProject.name = 'ProvinceNeo'
+rootProject.name = 'province-1.21.1-neoforge'

@@ -74,17 +74,20 @@ public final class ProvinceNbt {
      *         免得每次进存档都要把全部边界重算一次
      */
     public static boolean read(CompoundTag root, ProvinceStore store) {
-        boolean legacy = NbtCompat.intOr(root, TAG_VERSION, 1) < DATA_VERSION;
+        if (!(root.get(TAG_PROVINCES) instanceof ListTag)) throw new IllegalArgumentException("Missing provinces");
+        int version = NbtCompat.intOr(root, TAG_VERSION, 1);
+        if (version < 1 || version > DATA_VERSION) throw new IllegalArgumentException("Unknown province version " + version);
+        boolean legacy = version < DATA_VERSION;
         ListTag list = NbtCompat.listOr(root, TAG_PROVINCES);
         int maxId = 0;
         for (int i = 0; i < list.size(); i++) {
             CompoundTag tag = NbtCompat.compoundOr(list, i);
             if (tag.isEmpty()) {
-                continue;
+                throw new IllegalArgumentException("Invalid province record " + i);
             }
             int id = NbtCompat.intOr(tag, TAG_ID, -1);
-            if (id < 0) {
-                continue;
+            if (id < 0 || id == Integer.MAX_VALUE || store.byId(id) != null) {
+                throw new IllegalArgumentException("Invalid or duplicate province ID " + id);
             }
             byte[] encoded = NbtCompat.byteArrayOr(tag, TAG_SHAPE, null);
             VectorShape shape = encoded == null ? VectorShape.empty() : VectorCodec.decode(encoded);
@@ -108,7 +111,8 @@ public final class ProvinceNbt {
             maxId = Math.max(maxId, id);
         }
         int storedNext = NbtCompat.intOr(root, TAG_NEXT_ID, maxId + 1);
-        store.bumpNextId(Math.max(storedNext, maxId + 1));
+        // bumpNextId accepts the last used ID. The serialized value is the next free ID.
+        store.bumpNextId(Math.max(storedNext - 1, maxId));
         // putRaw 只填数据、不建索引，载入完必须重建一次，
         // 否则 findAt / findFinestAt / isOwnedByOther 这些查询会全部落空。
         store.rebuildIndexes();

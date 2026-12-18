@@ -37,23 +37,9 @@ public final class Province {
      * 而形状和字号没变的时候结果也不会变——区划越大 {@link java.awt.geom.Area#contains}
      * 越贵，这一份缓存省下来的正是「大地图卡顿」里最刺眼的那一块。
      */
-    private static final int ANCHOR_SLOTS = 16;
-
-    /**
-     * 每个 component 一份落点缓存。以前只有一格，飞地多的区划每帧在各块之间来回覆盖，
-     * 等于没有缓存，每帧都要重算一遍 12×12 的落点搜索。
-     */
-    private final AnchorCache[] anchors = new AnchorCache[ANCHOR_SLOTS];
-    private int anchorNext;
-
-    private static final class AnchorCache {
-        private VectorShape part;
-        private double halfW = Double.NaN;
-        private double halfH = Double.NaN;
-        private double[] point;
-        /** 挑到的落点是不是「九点全中」那一档；只有这一档才敢往更小的字号上复用。 */
-        private boolean exact;
-    }
+    private record Anchor(double w, double h, double[] point, boolean exact) {}
+    private final java.util.IdentityHashMap<VectorShape, Anchor> anchors = new java.util.IdentityHashMap<>();
+    private long anchorRevision;
 
     /**
      * 地名文本的缓存，按名称格式各存一份。
@@ -65,6 +51,7 @@ public final class Province {
 
     private void invalidateLabel() {
         java.util.Arrays.fill(this.labelTexts, null);
+        anchors.clear();
     }
 
     public Province(int id, int parentId, int tier, String nameZh, String nameEn, String levelKey, int color) {
@@ -167,45 +154,19 @@ public final class Province {
      * 滚轮就把整块地重新撒一遍点。缩小地图（落点最挤、区划最多的情况）走的正是这条路。</p>
      */
     public double[] cachedNameAnchor(VectorShape part, double halfW, double halfH) {
-        AnchorCache cache = findAnchor(part);
-        if (cache == null || cache.point == null) {
-            return null;
+        if (anchorRevision != shape.revision()) {
+            anchors.clear();
+            anchorRevision = shape.revision();
         }
-        // 字号一模一样：什么档次的落点都能直接用。
-        if (halfW == cache.halfW && halfH == cache.halfH) {
-            return cache.point;
-        }
-        // 字号变小（地图缩小）：只有「九点全中」那一档才敢往小字号上推。
-        if (cache.exact && halfW <= cache.halfW && halfH <= cache.halfH) {
-            return cache.point;
-        }
+        Anchor entry = anchors.get(part);
+        if (entry == null) return null;
+        if ((halfW == entry.w && halfH == entry.h)
+                || (entry.exact && halfW <= entry.w && halfH <= entry.h)) return entry.point;
         return null;
     }
 
     public void setNameAnchor(VectorShape part, double halfW, double halfH, double[] point, boolean exact) {
-        AnchorCache cache = findAnchor(part);
-        if (cache == null) {
-            cache = this.anchors[this.anchorNext];
-            if (cache == null) {
-                cache = new AnchorCache();
-                this.anchors[this.anchorNext] = cache;
-            }
-            this.anchorNext = (this.anchorNext + 1) % this.anchors.length;
-            cache.part = part;
-        }
-        cache.halfW = halfW;
-        cache.halfH = halfH;
-        cache.point = point;
-        cache.exact = exact;
-    }
-
-    private AnchorCache findAnchor(VectorShape part) {
-        for (AnchorCache cache : this.anchors) {
-            if (cache != null && cache.part == part) {
-                return cache;
-            }
-        }
-        return null;
+        anchors.put(part, new Anchor(halfW, halfH, point == null ? new double[0] : point, exact));
     }
 
     public String displayName(NameFormat format) {

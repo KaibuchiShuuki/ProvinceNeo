@@ -13,7 +13,7 @@ import java.util.Set;
  * 把一堆线段当成一张平面图，找出「包含某个点的最小闭合区域」。
  *
  * <p>油漆桶要干的就是这件事：用户随手画几条线围出一个三角形，该被填色的只有那个三角形，
- * 画出去的长线本身只是辅助，填完就该消失。所以这里先把线段两两求交、在交点处切开，
+ * 画出去的长线本身只是辅助，填完就该消失。所以这里只在辅助线可能相交的地方切开线段，
  * 再沿着平面图找一圈面，取包含目标点、面积又最小的那个。</p>
  */
 public final class FenceFaces {
@@ -21,8 +21,7 @@ public final class FenceFaces {
     /** 端点吸附精度：比这更近的两个端点当成同一个节点。 */
     private static final double SNAP = 1.0E-4;
 
-    /** 参与面提取的最大线段数；再多就认输（拖拽画出来的线可能上万条）。 */
-    public static final int MAX_SEGMENTS = 4_000;
+    private static final int MAX_CROSSINGS = 65_536;
 
     private FenceFaces() {
     }
@@ -33,15 +32,19 @@ public final class FenceFaces {
      * @return 围出来的那块区域；围栏没能围住这个点就返回 {@code null}
      */
     public static VectorShape faceAt(List<double[]> segments, double px, double pz) {
-        if (segments == null || segments.size() < 3 || segments.size() > MAX_SEGMENTS) {
-            return null;
-        }
-        List<double[]> edges = splitAtIntersections(segments);
-        if (edges.size() < 3 || edges.size() > MAX_SEGMENTS * 4) {
-            return null;
-        }
+        return faceAt(segments, null, px, pz);
+    }
 
-        Map<String, Integer> ids = new HashMap<>();
+    /** walls 必须是已合并的、未经截断的完整 Area。 */
+    public static VectorShape faceAt(List<double[]> guides, VectorShape walls, double px, double pz) {
+        if (guides == null) return null;
+        List<double[]> segments = new ArrayList<>(guides);
+        if (walls != null) segments.addAll(walls.segments());
+        if (segments.size() < 3) return null;
+        List<double[]> edges = splitAtIntersections(segments, guides.size());
+        if (edges == null || edges.size() < 3) return null;
+
+        Map<Node, Integer> ids = new HashMap<>();
         List<double[]> nodes = new ArrayList<>();
         List<int[]> arcs = new ArrayList<>();
         // 同一对节点之间只留一条弧。两条重合的边（玩家沿着已经存在的边界又描了一笔，
@@ -69,63 +72,122 @@ public final class FenceFaces {
 
     // ————————————————— 求交与切分 —————————————————
 
-    /** 在每两条线段的交点处把线段切开，让它们只在自己端点上碰头。 */
-    private static List<double[]> splitAtIntersections(List<double[]> segments) {
-        int n = segments.size();
-        List<List<Double>> cuts = new ArrayList<>(n);
-        for (int i = 0; i < n; i++) {
-            cuts.add(new ArrayList<>());
-        }
-        for (int i = 0; i < n; i++) {
-            double[] a = segments.get(i);
-            double aMinX = Math.min(a[0], a[2]);
-            double aMaxX = Math.max(a[0], a[2]);
-            double aMinZ = Math.min(a[1], a[3]);
-            double aMaxZ = Math.max(a[1], a[3]);
-            for (int j = i + 1; j < n; j++) {
-                double[] b = segments.get(j);
-                // 包围盒都不重叠的两段不可能相交，直接跳过。围栏里成片都是轴对齐的格线，
-                // 不剪枝的话这几千条边两两求交能把一次点击拖成好几秒。
-                if (aMaxX < Math.min(b[0], b[2]) || Math.max(b[0], b[2]) < aMinX
-                        || aMaxZ < Math.min(b[1], b[3]) || Math.max(b[1], b[3]) < aMinZ) {
-                    continue;
+    /** 同一条轮廓的线段在列表中相邻。按连续区间建立包围盒，跳过整片远离笔迹的边。 */
+    private static final class EdgeRange {
+        private final int start, end;
+        private EdgeRange left, right;
+        private double minX = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+        private double maxX = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+
+        EdgeRange(List<double[]> edges, int start, int end) {
+            this.start = start;
+            this.end = end;
+            if (end - start <= 16) {
+                for (int i = start; i < end; i++) {
+                    double[] e = edges.get(i);
+                    minX = Math.min(minX, Math.min(e[0], e[2]));
+                    minZ = Math.min(minZ, Math.min(e[1], e[3]));
+                    maxX = Math.max(maxX, Math.max(e[0], e[2]));
+                    maxZ = Math.max(maxZ, Math.max(e[1], e[3]));
                 }
-                double[] hit = intersect(a, b);
-                if (hit == null) {
-                    continue;
-                }
-                if (hit[0] > 1.0E-9 && hit[0] < 1.0 - 1.0E-9) {
-                    cuts.get(i).add(hit[0]);
-                }
-                if (hit[1] > 1.0E-9 && hit[1] < 1.0 - 1.0E-9) {
-                    cuts.get(j).add(hit[1]);
-                }
+            } else {
+                int mid = (start + end) >>> 1;
+                left = new EdgeRange(edges, start, mid);
+                right = new EdgeRange(edges, mid, end);
+                minX = Math.min(left.minX, right.minX);
+                minZ = Math.min(left.minZ, right.minZ);
+                maxX = Math.max(left.maxX, right.maxX);
+                maxZ = Math.max(left.maxZ, right.maxZ);
             }
         }
 
-        List<double[]> out = new ArrayList<>();
+        void query(List<EdgeRange> hits, int from, double x0, double z0, double x1, double z1) {
+            if (end <= from || maxX < x0 || maxZ < z0 || minX > x1 || minZ > z1) return;
+            if (left == null) {
+                hits.add(this);
+            } else {
+                left.query(hits, from, x0, z0, x1, z1);
+                right.query(hits, from, x0, z0, x1, z1);
+            }
+        }
+    }
+
+    /**
+     * 实墙来自一次布尔运算，轮廓之间已切分好，无需再两两求交。只为辅助线查询相交的边。
+     * 复杂度保护按实际交点计，超限时整次放弃，不拿残缺的墙找面。
+     */
+    private static List<double[]> splitAtIntersections(List<double[]> segments, int guideCount) {
+        int n = segments.size();
+        if (guideCount == 0) return segments;
+        Map<Integer, List<Double>> cuts = new HashMap<>();
+        EdgeRange tree = new EdgeRange(segments, 0, n);
+        List<EdgeRange> hits = new ArrayList<>();
+        int pairs = 0;
+        for (int i = 0; i < guideCount; i++) {
+            double[] a = segments.get(i);
+            double minX = Math.min(a[0], a[2]), maxX = Math.max(a[0], a[2]);
+            double minZ = Math.min(a[1], a[3]), maxZ = Math.max(a[1], a[3]);
+            hits.clear();
+            tree.query(hits, i + 1, minX, minZ, maxX, maxZ);
+            for (EdgeRange range : hits) {
+                for (int j = Math.max(i + 1, range.start); j < range.end; j++) {
+                    double[] b = segments.get(j);
+                    if (maxX < Math.min(b[0], b[2]) || Math.max(b[0], b[2]) < minX
+                            || maxZ < Math.min(b[1], b[3]) || Math.max(b[1], b[3]) < minZ) continue;
+                    double[] hit = intersect(a, b);
+                    if (hit != null) {
+                        if (++pairs > MAX_CROSSINGS) return null;
+                        cut(cuts, i, hit[0]);
+                        cut(cuts, j, hit[1]);
+                    } else if (collinear(a, b)) {
+                        // 部分重叠也要对齐端点，后面的无向边去重才有效。
+                        if (++pairs > MAX_CROSSINGS) return null;
+                        splitOverlap(cuts, i, a, b);
+                        splitOverlap(cuts, j, b, a);
+                    }
+                }
+            }
+        }
+        if (cuts.isEmpty()) return segments;
+        List<double[]> out = new ArrayList<>(n + cuts.size());
         for (int i = 0; i < n; i++) {
             double[] a = segments.get(i);
             List<Double> ts = cuts.get(i);
-            ts.add(0.0);
+            if (ts == null) {
+                out.add(a);
+                continue;
+            }
             ts.add(1.0);
             Collections.sort(ts);
-            for (int k = 0; k + 1 < ts.size(); k++) {
-                double t0 = ts.get(k);
-                double t1 = ts.get(k + 1);
-                if (t1 - t0 < 1.0E-9) {
-                    continue;
-                }
-                out.add(new double[] {
-                    lerp(a[0], a[2], t0), lerp(a[1], a[3], t0),
-                    lerp(a[0], a[2], t1), lerp(a[1], a[3], t1)
-                });
+            double t0 = 0;
+            for (double t1 : ts) {
+                if (t1 - t0 < 1.0E-9) continue;
+                out.add(new double[] { lerp(a[0], a[2], t0), lerp(a[1], a[3], t0),
+                        lerp(a[0], a[2], t1), lerp(a[1], a[3], t1) });
+                t0 = t1;
             }
         }
         return out;
     }
 
-    /** 两条线段的交点参数 {t1, t2}；平行或不相交返回 {@code null}。 */
+    private static void cut(Map<Integer, List<Double>> cuts, int i, double t) {
+        if (t > 1.0E-9 && t < 1.0 - 1.0E-9) cuts.computeIfAbsent(i, k -> new ArrayList<>()).add(t);
+    }
+
+    private static boolean collinear(double[] a, double[] b) {
+        double dx = a[2] - a[0], dz = a[3] - a[1];
+        return dx * (b[1] - a[1]) == dz * (b[0] - a[0])
+                && dx * (b[3] - a[1]) == dz * (b[2] - a[0]);
+    }
+
+    private static void splitOverlap(Map<Integer, List<Double>> cuts, int i, double[] a, double[] b) {
+        int axis = a[0] != a[2] ? 0 : 1;
+        double span = a[axis + 2] - a[axis];
+        if (span == 0) return;
+        cut(cuts, i, (b[axis] - a[axis]) / span);
+        cut(cuts, i, (b[axis + 2] - a[axis]) / span);
+    }
+
     private static double[] intersect(double[] a, double[] b) {
         double ax = a[2] - a[0];
         double az = a[3] - a[1];
@@ -151,8 +213,10 @@ public final class FenceFaces {
 
     // ————————————————— 平面图的面 —————————————————
 
-    private static int nodeId(Map<String, Integer> ids, List<double[]> nodes, double x, double z) {
-        String key = Math.round(x / SNAP) + "," + Math.round(z / SNAP);
+    private record Node(long x, long z) {}
+
+    private static int nodeId(Map<Node, Integer> ids, List<double[]> nodes, double x, double z) {
+        Node key = new Node(Math.round(x / SNAP), Math.round(z / SNAP));
         Integer found = ids.get(key);
         if (found != null) {
             return found;
@@ -220,9 +284,24 @@ public final class FenceFaces {
                     break;
                 }
             }
-            if (loop.size() < 3) {
+            if (cur != start || loop.size() < 3) {
                 continue;
             }
+            // 最右转得到的有界面为顺时针。反向的外面即使包住查询点也不能参与选择。
+            double signed = 0;
+            boolean contains = false;
+            double[] prev = nodes.get(loop.get(loop.size() - 1));
+            double[] first = nodes.get(loop.get(0));
+            for (int index : loop) {
+                double[] pt = nodes.get(index);
+                if ((pt[1] > pz) != (prev[1] > pz)
+                        && px < prev[0] + (pz - prev[1]) * (pt[0] - prev[0]) / (pt[1] - prev[1])) {
+                    contains = !contains;
+                }
+                signed += (prev[0] - first[0]) * (pt[1] - first[1]) - (prev[1] - first[1]) * (pt[0] - first[0]);
+                prev = pt;
+            }
+            if (signed >= 0 || !contains) continue;
             VectorShape shape = polygon(nodes, loop);
             if (shape == null || shape.isEmpty()) {
                 continue;

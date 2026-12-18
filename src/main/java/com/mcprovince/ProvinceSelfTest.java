@@ -397,7 +397,7 @@ public final class ProvinceSelfTest {
         ProvinceRenderer.Sink sink = (x0, y0, x1, y1, argb) -> {
             calls[0]++;
             int top = Math.max(0, y0);
-            int bottom = Math.min(rowPainted.length - 1, y1);
+            int bottom = Math.min(rowPainted.length - 1, y1 - 1);
             for (int y = top; y <= bottom; y++) {
                 rowPainted[y] = true;
             }
@@ -413,7 +413,7 @@ public final class ProvinceSelfTest {
             }
         }
         check(gaps == 0, "填充不漏横条，漏了 " + gaps + " 行");
-        check(calls[0] >= 1, "填充真的画了东西，提交了 " + calls[0] + " 条命令");
+        check(calls[0] >= 1 && rowPainted[0] && rowPainted[24] && !rowPainted[28], "填充真的画了东西，提交了 " + calls[0] + " 条命令");
 
         // 放大到区划盖住整个屏幕：右边界落在裁剪框外。要是投影时把它连左右一起裁掉，
         // 框里就只剩一条边、配不出交点，整块一条都不填。
@@ -459,7 +459,7 @@ public final class ProvinceSelfTest {
         // 「智能降低渲染精度」开关：关掉时每一行都要盖到，开着时允许隔行采样。
         boolean[] exactRows = new boolean[24];
         ProvinceRenderer.Sink exactSink = (x0, y0, x1, y1, argb) -> {
-            for (int y = Math.max(0, y0); y <= Math.min(exactRows.length - 1, y1); y++) {
+            for (int y = Math.max(0, y0); y < Math.min(exactRows.length, y1); y++) {
                 exactRows[y] = true;
             }
         };
@@ -690,7 +690,7 @@ public final class ProvinceSelfTest {
         List<VectorShape> parts = split.components();
         check(parts.size() == 2, "two separate islands split into 2 components, got " + parts.size());
 
-        // 洞也会被切出来，但它的中心不属于整体，渲染层靠 contains 把它滤掉。
+        // 孔洞属于几何边界，但不应生成地名。
         VectorShape ring = VectorShape.ofRect(0, 0, 40, 40);
         ring.subtract(VectorShape.ofRect(15, 15, 25, 25));
         check(!ring.contains(20.0, 20.0), "the hole is not part of the shape");
@@ -706,26 +706,9 @@ public final class ProvinceSelfTest {
             }
         }
         check(holeSplitOut, "a hole is split out as its own component and can be filtered by contains");
+        check(ring.labelParts().size() == 1, "a hole is not a label");
+        check(split.labelParts().size() == 2, "two separated islands still have two labels");
         check(!ring.components().isEmpty(), "components of a ring are not empty");
-
-        // 渲染层要的是「洞不算外轮廓、洞不画名字」：outerComponents 只留本体，
-        // borderSegments 里不能出现洞的内圈。
-        check(ring.outerComponents().size() == 1,
-                "outerComponents filters out the hole, got " + ring.outerComponents().size());
-        boolean holeEdgeInBorder = false;
-        for (double[] seg : ring.borderSegments()) {
-            if (insideHole(seg[0], seg[1]) && insideHole(seg[2], seg[3])) {
-                holeEdgeInBorder = true;
-                break;
-            }
-        }
-        check(!holeEdgeInBorder, "borderSegments excludes the hole outline");
-        check(!ring.borderSegments().isEmpty(), "borderSegments keeps the outer outline");
-    }
-
-    /** 判断点是否落在测试环的洞 (15,15)-(25,25) 里（含边上）。 */
-    private static boolean insideHole(double x, double z) {
-        return x >= 14.999 && x <= 25.001 && z >= 14.999 && z <= 25.001;
     }
 
     private static void testBucket() {
@@ -1026,6 +1009,7 @@ public final class ProvinceSelfTest {
             check(rb.tier() == 2, "nbt child tier " + rb.tier());
             check(Math.abs(rb.shape().measure() - 9.0) < 0.5, "nbt child area " + rb.shape().measure());
         }
+        check(restored.nextId() == source.nextId(), "round trip preserves nextId");
         check(restored.nextId() > Math.max(a.id(), b.id()), "nbt nextId " + restored.nextId());
         check(restored.findFinestAt(3, 3) == rb, "restored spatial index finds the child");
     }

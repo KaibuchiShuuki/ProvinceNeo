@@ -12,18 +12,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import org.lwjgl.glfw.GLFW;
 
-/**
- * 把行政区划叠到 Xaero 的世界地图上。
- *
- * <p>26.2 那边是在 {@code GuiMap.render} 的尾部做 {@code @Inject}。这套搬到 1.21.1 上会炸：
- * {@code GuiMap.render} 有几千条指令，Fabric Loader 0.20.0 自带的 ASM 9.11 在重算栈帧时
- * 抛 {@code LimitExceededException: Too many operations}，游戏起不来。
- * 更麻烦的是 {@code @Accessor} 也一样炸 —— Mixin 只要碰了这个类，就会把整个类重写一遍，
- * {@code MethodWriter.visitMaxs} 照样得给 {@code render} 重算栈帧。所以这里是「一个字节都不碰
- * GuiMap」：渲染走 Fabric 给 Screen 准备的事件，相机参数用反射直接读它的 private 字段
- * （Xaero 是第三方 mod，字段名不会被混淆，{@code cameraX}/{@code cameraZ}/{@code scale}/
- * {@code screenScale} 就叫这个名字）。</p>
- */
+/** Observe Xaero screens without mixing into GuiMap's very large render method. */
 public final class ProvinceMapHook {
 
     /** Xaero 世界地图界面的类名 —— 不直接引用类，免得类加载时机上出岔子。 */
@@ -59,20 +48,35 @@ public final class ProvinceMapHook {
     }
 
     /** 读 Xaero 的 private double 字段；读不到就给 0，绝不把地图界面拖崩。 */
-    private static double readDouble(Object target, String name) {
-        for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
-            try {
-                Field field = type.getDeclaredField(name);
-                field.setAccessible(true);
-                return field.getDouble(target);
-            } catch (NoSuchFieldException ignored) {
-                // 继续往上找父类。
-            } catch (Throwable throwable) {
-                McProvince.LOGGER.warn("读不到 Xaero 世界地图的字段 {}", name, throwable);
-                return 0.0;
+    private static final ClassValue<java.util.Map<String, Field>> CAMERA = new ClassValue<>() {
+        @Override protected java.util.Map<String, Field> computeValue(Class<?> type) {
+            var result = new java.util.HashMap<String, Field>();
+            for (String name : new String[] {"cameraX", "cameraZ", "scale", "screenScale"}) {
+                for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+                    try {
+                        Field field = c.getDeclaredField(name);
+                        if (field.trySetAccessible()) result.put(name, field);
+                        break;
+                    } catch (NoSuchFieldException ignored) {
+                        // Continue with the superclass.
+                    } catch (SecurityException denied) {
+                        break;
+                    }
+                }
+                if (!result.containsKey(name)) McProvince.LOGGER.warn("Missing Xaero camera field {}", name);
             }
+            return java.util.Map.copyOf(result);
         }
-        return 0.0;
+    };
+
+    private static double readDouble(Object target, String name) {
+        Field field = CAMERA.get(target.getClass()).get(name);
+        if (field == null) return 0;
+        try {
+            return field.getDouble(target);
+        } catch (IllegalAccessException | IllegalArgumentException e) {
+            return 0;
+        }
     }
 
     private static void renderOverlay(Screen screen, GuiGraphics graphics, int mouseX, int mouseY,
@@ -91,13 +95,7 @@ public final class ProvinceMapHook {
         double scale = readDouble(screen, "scale");
         double screenScale = readDouble(screen, "screenScale");
 
-        // 这里跟 26.2 的写法不一样，别照抄：26.2 是在 GuiMap.render 内部注入的，
-        // 那时 Xaero 自己的变换可能还留在栈上，所以要 set 一个干净的矩阵。
-        // 我们挂在 ScreenEvents.afterRender 上，它跑在 screen.render() 返回之后的
-        // GameRenderer 里，GuiMap 早就把栈弹干净了 —— 此时栈里的状态正是 GameRenderer
-        // 给 GUI 铺好的那个：translate(0, 0, -2000)，配上 setOrtho(0, w, h, 0, 1000, 3000)。
-        // 要是照着 26.2 来一发 setIdentity()，Z 就变成 0，整个图层落在正交投影的
-        // 近远平面之外，画了等于没画 —— 界面上就是干干净净什么都没有。
+        // Preserve the screen projection and restore the pose after drawing.
         PoseStack pose = graphics.pose();
         pose.pushPose();
         try {

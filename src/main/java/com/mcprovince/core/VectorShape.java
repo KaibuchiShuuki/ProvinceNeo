@@ -46,7 +46,7 @@ public final class VectorShape {
     /** 扁平化精度：越小越贴合曲线，点也越多。 */
     private static final double FLATTEN = 0.35;
 
-    private final Area area;
+    private Area area;
 
     /** 点是否落在形状内部。飞地会让包围盒中心跑到形状外面，画名牌前要用它确认。 */
     public boolean contains(double x, double z) {
@@ -56,139 +56,48 @@ public final class VectorShape {
     /** {@link #segments()} 的缓存，形状一改就作废。 */
     private List<double[]> segmentCache;
 
-    /** {@link #components()} 的缓存。 */
+    private List<double[]> contours;
     private List<VectorShape> componentCache;
-
-    /** {@link #outerComponents()} 的缓存。 */
-    private List<VectorShape> outerComponentCache;
-
-    /** {@link #borderSegments()} 的缓存。 */
-    private List<double[]> borderSegmentCache;
+    private List<VectorShape> labelCache;
+    private long revision;
+    private double cachedMeasure = Double.NaN;
 
     private VectorShape(Area area) {
         this.area = area;
     }
 
     private void invalidate() {
-        this.segmentCache = null;
-        this.componentCache = null;
-        this.outerComponentCache = null;
-        this.borderSegmentCache = null;
+        segmentCache = null;
+        contours = null;
+        componentCache = null;
+        labelCache = null;
+        cachedMeasure = Double.NaN;
+        revision++;
     }
 
-    /**
-     * 把形状拆成一块块互不相连的封闭区域。
-     *
-     * <p>有飞地时一块区划其实是好几个分离的岛，名牌得每块各给一个，
-     * 所以这里按 {@link Area} 的每一段闭合子路径切开。洞也会被切出来，
-     * 调用方拿 {@link #contains(double, double)} 复核一下就能把洞滤掉。</p>
-     */
+    public long revision() { return revision; }
+
+    /** All closed rings, including holes. */
     public List<VectorShape> components() {
-        if (this.componentCache != null) {
-            return this.componentCache;
-        }
-        List<VectorShape> parts = new ArrayList<>();
-        PathIterator iterator = this.area.getPathIterator(null, FLATTEN);
-        Path2D.Double current = null;
-        double[] coords = new double[6];
-        while (!iterator.isDone()) {
-            int type = iterator.currentSegment(coords);
-            if (type == PathIterator.SEG_MOVETO) {
-                if (current != null) {
-                    addComponent(parts, current);
-                }
-                current = new Path2D.Double(Path2D.WIND_NON_ZERO);
-                current.moveTo(coords[0], coords[1]);
-            } else if (current != null) {
-                switch (type) {
-                    case PathIterator.SEG_LINETO -> current.lineTo(coords[0], coords[1]);
-                    case PathIterator.SEG_QUADTO ->
-                            current.quadTo(coords[0], coords[1], coords[2], coords[3]);
-                    case PathIterator.SEG_CUBICTO ->
-                            current.curveTo(coords[0], coords[1], coords[2], coords[3], coords[4], coords[5]);
-                    case PathIterator.SEG_CLOSE -> current.closePath();
-                    default -> {
-                    }
-                }
+        if (componentCache == null) {
+            List<VectorShape> parts = new ArrayList<>();
+            List<VectorShape> labels = new ArrayList<>();
+            for (double[] ring : outlinePoints()) {
+                VectorShape part = ofPoints(List.of(ring));
+                if (part.isEmpty()) continue;
+                parts.add(part);
+                // Area emits outer rings clockwise and holes counterclockwise.
+                if (ContourJoiner.signedArea(ring) < 0) labels.add(part);
             }
-            iterator.next();
+            componentCache = List.copyOf(parts);
+            labelCache = List.copyOf(labels);
         }
-        if (current != null) {
-            addComponent(parts, current);
-        }
-        this.componentCache = parts;
-        return parts;
+        return componentCache;
     }
 
-    private static void addComponent(List<VectorShape> parts, Path2D.Double path) {
-        Area part = new Area(path);
-        if (!part.isEmpty()) {
-            parts.add(new VectorShape(part));
-        }
-    }
-
-    /**
-     * 只保留真正落在区划本体里的那几块，洞不算。
-     *
-     * <p>{@link #components()} 会把洞的轮廓也拆成独立的块；拿它画名字、算范围就会在洞上
-     * 也放一个名字。这里用与本体求交的结果把它们滤掉，结果同样缓存到形状变化为止。</p>
-     */
-    public List<VectorShape> outerComponents() {
-        if (this.outerComponentCache != null) {
-            return this.outerComponentCache;
-        }
-        List<VectorShape> out = new ArrayList<>();
-        for (VectorShape part : components()) {
-            Area overlap = new Area(part.area);
-            overlap.intersect(this.area);
-            if (!overlap.isEmpty()) {
-                out.add(part);
-            }
-        }
-        this.outerComponentCache = out;
-        return out;
-    }
-
-    /**
-     * 只含外轮廓的线段表（洞的内圈不算），描边用。
-     *
-     * <p>洞的轮廓同样属于 {@link #segments()}，但描它是区划内部的一圈线——地图缩小时
-     * 窄洞的上下两条边会叠成一条贯穿省内的横线。画填充仍用完整 {@link #segments()}</p>。
-     */
-    public List<double[]> borderSegments() {
-        if (this.borderSegmentCache != null) {
-            return this.borderSegmentCache;
-        }
-        List<double[]> out = new ArrayList<>();
-        if (this.area.isEmpty()) {
-            this.borderSegmentCache = out;
-            return out;
-        }
-        for (double[] part : outlinePoints()) {
-            if (part.length < 6 || !touchesInterior(part)) {
-                continue;
-            }
-            int count = part.length / 2;
-            for (int i = 0; i < count; i++) {
-                int j = (i + 1) % count;
-                out.add(new double[] {part[2 * i], part[2 * i + 1], part[2 * j], part[2 * j + 1]});
-            }
-        }
-        this.borderSegmentCache = out;
-        return out;
-    }
-
-    /** 这条子路径圈出来的区域有没有和区划本体相交；洞整块落在本体外面。 */
-    private boolean touchesInterior(double[] part) {
-        Path2D.Double path = new Path2D.Double(Path2D.WIND_NON_ZERO);
-        path.moveTo(part[0], part[1]);
-        for (int i = 2; i + 1 < part.length; i += 2) {
-            path.lineTo(part[i], part[i + 1]);
-        }
-        path.closePath();
-        Area overlap = new Area(path);
-        overlap.intersect(this.area);
-        return !overlap.isEmpty();
+    public List<VectorShape> labelParts() {
+        if (labelCache == null) components();
+        return labelCache;
     }
 
     public static VectorShape empty() {
@@ -368,10 +277,7 @@ public final class VectorShape {
     }
 
     public void copyFrom(VectorShape other) {
-        this.area.reset();
-        if (other != null) {
-            this.area.add(other.area);
-        }
+        this.area = other == null ? new Area() : (Area) other.area.clone();
         invalidate();
     }
 
@@ -395,11 +301,12 @@ public final class VectorShape {
      * 反复取面积不会每次重走一遍 {@link PathIterator}。</p>
      */
     public double measure() {
+        if (!Double.isNaN(cachedMeasure)) return cachedMeasure;
         double total = 0.0;
         for (double[] s : segments()) {
             total += s[0] * s[3] - s[2] * s[1];
         }
-        return Math.abs(total) / 2.0;
+        return cachedMeasure = Math.abs(total) / 2.0;
     }
 
     /** 扁平化后的线段列表，每条是 {x0, z0, x1, z1}，渲染用它。结果缓存到形状再次被改动为止。 */
@@ -408,39 +315,13 @@ public final class VectorShape {
             return this.segmentCache;
         }
         List<double[]> out = new ArrayList<>();
-        if (this.area.isEmpty()) {
-            this.segmentCache = out;
-            return out;
-        }
-        PathIterator it = this.area.getPathIterator(null, FLATTEN);
-        double[] coords = new double[6];
-        double startX = 0.0;
-        double startZ = 0.0;
-        double curX = 0.0;
-        double curZ = 0.0;
-        while (!it.isDone()) {
-            int type = it.currentSegment(coords);
-            switch (type) {
-                case PathIterator.SEG_MOVETO -> {
-                    startX = curX = coords[0];
-                    startZ = curZ = coords[1];
-                }
-                case PathIterator.SEG_LINETO -> {
-                    out.add(new double[] { curX, curZ, coords[0], coords[1] });
-                    curX = coords[0];
-                    curZ = coords[1];
-                }
-                case PathIterator.SEG_CLOSE -> {
-                    if (curX != startX || curZ != startZ) {
-                        out.add(new double[] { curX, curZ, startX, startZ });
-                    }
-                    curX = startX;
-                    curZ = startZ;
-                }
-                default -> {
+        for (double[] ring : outlinePoints()) {
+            for (int a = 0; a < ring.length; a += 2) {
+                int b = (a + 2) % ring.length;
+                if (ring[a] != ring[b] || ring[a + 1] != ring[b + 1]) {
+                    out.add(new double[] {ring[a], ring[a + 1], ring[b], ring[b + 1]});
                 }
             }
-            it.next();
         }
         this.segmentCache = out;
         return out;
@@ -453,6 +334,11 @@ public final class VectorShape {
      * 会作为方向相反的额外子路径出现，配合 {@code WIND_NON_ZERO} 正好还原成洞。</p>
      */
     public List<double[]> outlinePoints() {
+        if (contours == null) contours = List.copyOf(ContourJoiner.join(rawRings()));
+        return contours;
+    }
+
+    private List<double[]> rawRings() {
         List<double[]> parts = new ArrayList<>();
         if (this.area.isEmpty()) {
             return parts;

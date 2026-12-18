@@ -314,12 +314,12 @@ public final class ProvinceRenderer {
             // 「每条边与水平线的交点 x」，这个 x 本来就可以落在屏幕外（提交命令前才夹回来）。
             // 左右一起裁掉的话，屏幕外的边会整条消失，交点少配一对，屏幕上就露出一条没填到的横缝。
             if (filled) {
-                projectEdgesForFill(blockProjection, province.shape().segments(), clipMinY, clipMaxY);
+                projectEdgesForFill(blockProjection, visibleEdges(province.shape(), blockProjection, clipMinX, clipMinY, clipMaxX, clipMaxY, true), clipMinY, clipMaxY);
                 fillProjected(sink, fillAlpha | (province.color() & 0xFFFFFF), pixelsPerBlock,
                         clipMinX, clipMinY, clipMaxX, clipMaxY, settings.smartFill);
             }
             if (stroked) {
-                projectEdges(blockProjection, province.shape().borderSegments(), clipMinX, clipMinY, clipMaxX, clipMaxY,
+                projectEdges(blockProjection, visibleEdges(province.shape(), blockProjection, clipMinX, clipMinY, clipMaxX, clipMaxY, false), clipMinX, clipMinY, clipMaxX, clipMaxY,
                         settings.smartStroke ? MIN_EDGE_PIXELS : 0.0);
                 strokeProjected(sink, province.color(), settings.borderWidthPixels(), settings.borderStyle,
                         clipMinX, clipMinY, clipMaxX, clipMaxY, MAX_STROKE_DOTS,
@@ -443,6 +443,13 @@ public final class ProvinceRenderer {
      *
      * @param minEdgePixels 短到这以下的边并进前一条；要精确刻画时调用方传 0
      */
+    private static List<double[]> visibleEdges(VectorShape shape, Projection p,
+            double x0, double y0, double x1, double y1, boolean fill) {
+        Projection base = p instanceof SnappedProjection s ? s.inner() : p;
+        int step = p instanceof SnappedProjection s ? (int) s.step() : 1;
+        return RenderPaths.visible(shape, base, step, x0, y0, x1, y1, fill);
+    }
+
     private static void projectEdges(Projection projection, List<double[]> segments,
             double clipMinX, double clipMinY, double clipMaxX, double clipMaxY, double minEdgePixels) {
         edgeCount = 0;
@@ -649,9 +656,7 @@ public final class ProvinceRenderer {
 
         // 返回「这一块的名字到底有没有落到屏幕上」：一块都没画出来时，序号标记会顶上来。
         boolean drawn = false;
-        // 洞不算一块地：坐标落在洞上时不放名字（以前洞也会被拆成 component，于是在省内
-        // 的细缝上多出一串同名标签，还把单槽落点缓存冲得每帧重算）。
-        for (VectorShape part : shape.outerComponents()) {
+        for (VectorShape part : shape.labelParts()) {
             VectorShape.Bounds bounds = part.bounds();
             if (bounds == null) {
                 continue;
@@ -692,7 +697,7 @@ public final class ProvinceRenderer {
                         && fitScore(shape, anchor[0], anchor[1], halfW, halfH) >= FIT_PROBES.length;
                 province.setNameAnchor(part, halfW, halfH, anchor, exact);
             }
-            if (anchor == null) {
+            if (anchor == null || anchor.length == 0) {
                 continue;
             }
             int textX = (int) Math.round(projection.screenX(anchor[0], anchor[1]));
@@ -728,8 +733,7 @@ public final class ProvinceRenderer {
         double cx = bounds.centerX();
         double cz = bounds.centerZ();
         // 中心那一处就装得下的话没什么好挑的。
-        if (shape.contains(cx, cz) && inside.contains(cx, cz)
-                && fitScore(inside, cx, cz, halfW, halfH) >= FIT_PROBES.length) {
+        if (shape.contains(cx, cz) && inside.contains(cx, cz) && fitScore(inside, cx, cz, halfW, halfH) >= FIT_PROBES.length) {
             return new double[] {cx, cz};
         }
 
@@ -829,7 +833,7 @@ public final class ProvinceRenderer {
             return;
         }
         double pixelsPerBlock = Math.abs(projection.screenX(1.0, 0.0) - projection.screenX(0.0, 0.0));
-        projectEdges(projection, shape.segments(), clipMinX, clipMinY, clipMaxX, clipMaxY,
+        projectEdges(projection, visibleEdges(shape, projection, clipMinX, clipMinY, clipMaxX, clipMaxY, false), clipMinX, clipMinY, clipMaxX, clipMaxY,
                 smart ? MIN_EDGE_PIXELS : 0.0);
         // 精确档把预算关掉（budget 传 0），strokeProjected 就会一直用 1 像素的采样间距。
         strokeProjected(sink, rgb, thicknessPixels, style, clipMinX, clipMinY, clipMaxX, clipMaxY,
@@ -877,6 +881,16 @@ public final class ProvinceRenderer {
             double dy = sy1 - sy0;
             double length = Math.hypot(dx, dy);
             if (!(length > 0.0)) {
+                continue;
+            }
+            if (style == BorderStyle.LINE && (dx == 0.0 || dy == 0.0) && stepScale <= size && length >= 16.0) {
+                flushRun();
+                int x0 = (int) Math.floor(Math.min(sx0, sx1));
+                int y0 = (int) Math.floor(Math.min(sy0, sy1));
+                int x1 = (int) Math.floor(Math.max(sx0, sx1));
+                int y1 = (int) Math.floor(Math.max(sy0, sy1));
+                sink.fill(x0 - radius, y0 - radius, x1 + radius + 1, y1 + radius + 1, color);
+                phase += length;
                 continue;
             }
             int steps = (int) Math.ceil(length / stepScale);
@@ -983,7 +997,7 @@ public final class ProvinceRenderer {
         if (shape == null || shape.isEmpty()) {
             return;
         }
-        projectEdgesForFill(projection, shape.segments(), clipMinY, clipMaxY);
+        projectEdgesForFill(projection, visibleEdges(shape, projection, clipMinX, clipMinY, clipMaxX, clipMaxY, true), clipMinY, clipMaxY);
         double pixelsPerBlock = Math.abs(projection.screenX(1.0, 0.0) - projection.screenX(0.0, 0.0));
         fillProjected(sink, argb, pixelsPerBlock, clipMinX, clipMinY, clipMaxX, clipMaxY, adaptive);
     }
@@ -997,7 +1011,7 @@ public final class ProvinceRenderer {
     private static void fillProjected(Sink sink, int argb, double pixelsPerBlock,
             double clipMinX, double clipMinY, double clipMaxX, double clipMaxY, boolean adaptive) {
         int n = edgeCount;
-        if (n < 3) {
+        if (n < 2) {
             return;
         }
         if (fillNext.length < n) {
@@ -1015,7 +1029,7 @@ public final class ProvinceRenderer {
         }
         // 桶的基准行必须放在所有边的上方。之前基准取的是 clipMinY：区划一旦放大到超出屏幕，
         // 它的边全都在基准行之上，一条都装不进桶里，整个色块就凭空消失了。
-        int yStart = Math.min((int) Math.floor(clipMinY), (int) Math.ceil(minY - 0.5));
+        int yStart = Math.max((int) Math.floor(clipMinY), (int) Math.ceil(minY - 0.5));
         int yEnd = Math.min((int) Math.ceil(clipMaxY), (int) Math.ceil(maxY));
         if (yEnd <= yStart) {
             return;
@@ -1023,7 +1037,7 @@ public final class ProvinceRenderer {
         if (yEnd - yStart > MAX_FILL_ROWS) {
             yStart = yEnd - MAX_FILL_ROWS;
         }
-        int rows = yEnd - yStart + 1;
+        int rows = yEnd - yStart;
         if (fillBucketHead.length < rows) {
             fillBucketHead = new int[rows];
         }
@@ -1271,14 +1285,20 @@ public final class ProvinceRenderer {
      */
     public static int strokeShape(Sink sink, Projection projection, VectorShape shape,
             int color, double halfWidth, int budget) {
+        return strokeShape(sink, projection, shape, color, halfWidth, budget, 1.0E9, 1.0E9, -1.0E9, -1.0E9);
+    }
+
+    public static int strokeShape(Sink sink, Projection projection, VectorShape shape,
+            int color, double halfWidth, int budget, double width, double height, double left, double top) {
         if (shape == null || shape.isEmpty() || budget <= 0) {
             return 0;
         }
-        projectEdges(projection, shape.borderSegments(), -1.0E9, -1.0E9, 1.0E9, 1.0E9, MIN_EDGE_PIXELS);
+        projectEdges(projection, visibleEdges(shape, projection, left, top, width, height, false),
+                left, top, width, height, MIN_EDGE_PIXELS);
         int radius = Math.max(0, (int) Math.round(halfWidth));
         // 编辑器预览走智能档：它自带 budget，缩得很小时得让间距机制能省下力气。
         strokeProjected(sink, color, radius * 2, BorderStyle.LINE,
-                -1.0E9, -1.0E9, 1.0E9, 1.0E9, budget, true, 1.0);
+                left, top, width, height, budget, true, 1.0);
         return edgeCount;
     }
 }

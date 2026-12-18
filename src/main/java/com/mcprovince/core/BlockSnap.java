@@ -174,6 +174,7 @@ public final class BlockSnap {
             return VectorShape.empty();
         }
         int radius = radiusOf(width);
+        if (points.size() <= 2) return straightStroke(path, radius);
         Map<Integer, List<int[]>> spans = new HashMap<>();
         int rowFrom = Integer.MAX_VALUE;
         int rowTo = Integer.MIN_VALUE;
@@ -193,6 +194,32 @@ public final class BlockSnap {
             List<int[]> list = spans.get(row);
             builder.row(row, list == null ? NO_RUNS : merge(list));
         }
+        return builder.build();
+    }
+
+    // A single four-connected monotone step sequence intersects each row in one span.
+    // Keep just its bounds and reuse the disk widths instead of allocating a span per cell.
+    private static VectorShape straightStroke(List<int[]> path, int radius) {
+        int first = path.get(0)[1], last = path.get(path.size() - 1)[1];
+        int top = Math.min(first, last) - radius;
+        int rows = Math.abs(first - last) + 1 + radius * 2;
+        int[] lo = new int[rows], hi = new int[rows], disk = new int[2 * radius + 1];
+        Arrays.fill(lo, Integer.MAX_VALUE);
+        Arrays.fill(hi, Integer.MIN_VALUE);
+        for (int k = -radius; k <= radius; k++) disk[k + radius] = (int) Math.sqrt(radius * radius - k * k);
+        for (int i = 0; i < path.size();) {
+            int[] a = path.get(i++);
+            while (i < path.size() && path.get(i)[1] == a[1]) i++;
+            int x = path.get(i - 1)[0];
+            int left = Math.min(x, a[0]), right = Math.max(x, a[0]);
+            int y = a[1] - top - radius;
+            for (int k = 0; k < disk.length; k++) {
+                lo[y+k] = Math.min(lo[y+k], left - disk[k]);
+                hi[y+k] = Math.max(hi[y+k], right + disk[k]);
+            }
+        }
+        Builder builder = new Builder();
+        for (int i = 0; i < rows; i++) builder.row(top + i, List.of(new int[]{lo[i], hi[i]}));
         return builder.build();
     }
 

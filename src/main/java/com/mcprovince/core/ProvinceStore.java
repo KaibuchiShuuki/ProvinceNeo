@@ -26,6 +26,35 @@ public final class ProvinceStore {
     private final Map<Integer, Map<Long, List<Province>>> tierIndex = new HashMap<>();
     private final Map<Integer, List<Province>> tierGlobal = new HashMap<>();
     private int nextId = 1;
+    private final Map<Integer, Long> baseRevisions = new HashMap<>();
+
+    /** Snapshot with independent Area wrappers. Only this copy is modified by the water worker. */
+    public ProvinceStore detached() {
+        ProvinceStore copy = new ProvinceStore();
+        copy.nextId = nextId;
+        for (Province p : byId.values()) {
+            Province q = new Province(p.id(), p.parentId(), p.tier(), p.nameZh(), p.nameEn(), p.levelKey(), p.color());
+            q.setOrder(p.order());
+            q.setVisible(p.visible());
+            q.shape().copyFrom(p.shape());
+            copy.putRaw(q);
+            copy.baseRevisions.put(p.id(), p.shape().revision());
+        }
+        copy.rebuildIndexes();
+        return copy;
+    }
+
+    public boolean basedOn(ProvinceStore old) {
+        if (old.nextId != nextId || old.size() != size()) return false;
+        for (Province q : byId.values()) {
+            Province p = old.byId(q.id());
+            if (p == null || p.shape().revision() != baseRevisions.getOrDefault(q.id(), -1L)
+                    || p.order() != q.order() || p.visible() != q.visible() || p.color() != q.color()
+                    || !p.nameZh().equals(q.nameZh()) || !p.nameEn().equals(q.nameEn())
+                    || !p.levelKey().equals(q.levelKey())) return false;
+        }
+        return true;
+    }
 
     /** {@link #allSorted()} 的缓存。增删区划时置空；渲染每帧都要拿这份列表。 */
     private List<Province> sortedCache;

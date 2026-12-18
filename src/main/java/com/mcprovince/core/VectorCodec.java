@@ -41,30 +41,33 @@ public final class VectorCodec {
 
     public static VectorShape decode(byte[] data) {
         if (data == null || data.length < 8) {
-            return VectorShape.empty();
+            throw new IllegalArgumentException("Truncated province shape");
         }
         ByteBuffer buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         int version = buffer.getInt();
         if (version != CODEC_VERSION) {
-            return VectorShape.empty();
+            throw new IllegalArgumentException("Unknown province shape format " + version);
         }
         int partCount = buffer.getInt();
-        if (partCount <= 0 || partCount > 1_000_000) {
-            return VectorShape.empty();
+        if (partCount < 0 || partCount > 1_000_000 || partCount > buffer.remaining() / 52) {
+            throw new IllegalArgumentException("Invalid contour count");
         }
         List<double[]> parts = new ArrayList<>(partCount);
         for (int p = 0; p < partCount; p++) {
             if (buffer.remaining() < 4) {
-                break;
+                throw new IllegalArgumentException("Truncated contour");
             }
             int count = buffer.getInt();
             if (count < 3 || buffer.remaining() < count * 16L) {
-                break;
+                throw new IllegalArgumentException("Truncated contour");
             }
             double[] part = new double[count * 2];
             for (int i = 0; i < count; i++) {
                 part[i * 2] = buffer.getDouble();
                 part[i * 2 + 1] = buffer.getDouble();
+                if (!Double.isFinite(part[i * 2]) || !Double.isFinite(part[i * 2 + 1])) {
+                    throw new IllegalArgumentException("Invalid contour coordinate");
+                }
             }
             parts.add(part);
         }

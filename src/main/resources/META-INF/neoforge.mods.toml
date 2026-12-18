@@ -4,10 +4,13 @@ modLoader="javafml"
 loaderVersion="${loader_version_range}"
 license="${mod_license}"
 
+issueTrackerURL="https://github.com/KaibuchiShuuki/ProvinceNeo/issues"
+
 [[mods]]
 modId="${mod_id}"
 version="${mod_version}+${minecraft_version}"
 displayName="${mod_name}"
+displayURL="https://github.com/KaibuchiShuuki/ProvinceNeo"
 authors="${mod_authors}"
 description="""Province map overlay for Xaero's World Map and Minimap. Client side only."""
 logoFile="assets/mc-province/icon.png"
